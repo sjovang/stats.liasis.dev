@@ -268,6 +268,17 @@ resource postgresEntraAdministrator 'Microsoft.DBforPostgreSQL/flexibleServers/a
   }
 }
 
+resource customDomainManagedCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(customDomain)) {
+  parent: managedEnvironment
+  name: 'mcert-${nameSuffix}'
+  location: location
+  tags: tags
+  properties: {
+    subjectName: customDomain
+    domainControlValidation: 'CNAME'
+  }
+}
+
 resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-${shortBaseName}-${nameSuffix}'
   location: location
@@ -290,7 +301,8 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         customDomains: empty(customDomain) ? [] : [
           {
             name: customDomain
-            bindingType: 'Disabled'
+            bindingType: 'SniEnabled'
+            certificateId: customDomainManagedCert.id
           }
         ]
       }
