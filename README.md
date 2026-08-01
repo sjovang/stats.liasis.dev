@@ -46,6 +46,7 @@ Set any of these with `azd env set <KEY> <value> --environment <env>` before run
 | `UMAMI_CONTAINER_CPU` | `containerCpu` | No | `0.5` | Container Apps CPU allocation. Fractional values are supported (e.g. `0.5`, `1.0`). |
 | `UMAMI_CONTAINER_MEMORY` | `containerMemory` | No | `1Gi` | Container Apps memory allocation (e.g. `1Gi`, `2Gi`). |
 | `UMAMI_MAX_REPLICAS` | `maxReplicas` | No | `3` | Maximum container replicas. Integer between 1 and 10. |
+| `UMAMI_CUSTOM_DOMAIN` | `customDomain` | No | _(empty)_ | Custom domain to serve Umami on (e.g. `stats.example.com`). See [Custom domain](#custom-domain) below. |
 
 ### Hook-managed
 
@@ -179,6 +180,45 @@ The operator running `scripts/bootstrap-github-identity.sh` needs permission to:
 ## Current networking model
 
 This first version keeps PostgreSQL public network access enabled and adds the `0.0.0.0` firewall rule that allows Azure services to connect. That keeps the initial Container Apps deployment simple, but it is a good candidate for a later hardening pass with private networking.
+
+## Custom domain
+
+Umami can be served under your own domain instead of the default `*.azurecontainerapps.io` address. Azure provisions and renews a TLS certificate automatically (Let's Encrypt via Azure managed certificates) — no certificate needs to be supplied manually.
+
+The setup is a two-phase deploy because you need to know the container app hostname before you can configure DNS.
+
+### Phase 1 - deploy and read the required DNS records
+
+Run a normal `azd provision` without setting `UMAMI_CUSTOM_DOMAIN`. After provisioning, read the two DNS record outputs:
+
+```bash
+azd provision --environment dev
+# Outputs include:
+#   dnsRecordCname   CNAME  <your-hostname>  ->  ca-umami-xxx.kindbeach-abc.swedencentral.azurecontainerapps.io
+#   dnsRecordTxt     TXT    asuid.<your-hostname>  ->  <verification-id>
+```
+
+You can also read them at any time with:
+
+```bash
+az deployment sub show \
+  --name <deployment-name> \
+  --query 'properties.outputs.{cname:dnsRecordCname.value, txt:dnsRecordTxt.value}' \
+  -o table
+```
+
+### Phase 2 - configure DNS and redeploy
+
+Add both records at your DNS provider, then set the custom domain and reprovision:
+
+```bash
+azd env set UMAMI_CUSTOM_DOMAIN stats.example.com --environment dev
+azd provision --environment dev
+```
+
+Azure validates domain ownership via the CNAME record and issues the managed certificate. The custom domain will serve HTTPS once the certificate is ready (usually within a few minutes).
+
+> **Note:** The `dnsRecordCname` and `dnsRecordTxt` outputs always show placeholder values when `UMAMI_CUSTOM_DOMAIN` is not set. Once the param is set they show the actual hostname you configured.
 
 ## Cleaning up a deployment
 
