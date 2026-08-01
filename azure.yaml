@@ -1,5 +1,13 @@
 name: stats-liasis-dev
 metadata:
   template: stats.liasis.dev@0.0.1
+infra:
+  provider: bicep
+  path: .
+  module: main
+hooks:
+  preprovision:
+    shell: sh
+    run: ./scripts/azd-preprovision.sh
 requiredVersions:
   azd: ">= 1.18.0"

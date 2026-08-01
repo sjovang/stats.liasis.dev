@@ -8,10 +8,10 @@ param name string = 'umami-analytics'
 @description('Azure region for all deployed resources.')
 param region string = 'swedencentral'
 
-@description('Display name of the Microsoft Entra database admin group. This is typically supplied by the deployment wrapper after ensuring the group exists.')
+@description('Display name of the Microsoft Entra database admin group. This is typically supplied by the azd preprovision hook after ensuring the group exists.')
 param adminGroupDisplayName string = ''
 
-@description('Object ID of the Microsoft Entra database admin group. This is typically supplied by the deployment wrapper after ensuring the group exists.')
+@description('Object ID of the Microsoft Entra database admin group. This is typically supplied by the azd preprovision hook after ensuring the group exists.')
 @minLength(1)
 param adminGroupObjectId string
 
@@ -21,11 +21,11 @@ param adminGroupObjectId string
 param postgresAdminLogin string = 'umamiadmin'
 
 @secure()
-@description('Administrator password for the PostgreSQL flexible server. The deployment wrapper can generate and pass this automatically.')
+@description('Administrator password for the PostgreSQL flexible server. The azd preprovision hook can generate and pass this automatically.')
 param postgresAdminPassword string
 
 @secure()
-@description('Random application secret used by Umami. The deployment wrapper can generate and pass this automatically.')
+@description('Random application secret used by Umami. The azd preprovision hook can generate and pass this automatically.')
 param umamiAppSecret string
 
 @description('Container image for the Umami application.')

@@ -3,7 +3,7 @@ using './main.bicep'
 param name = 'umami-analytics'
 param region = 'swedencentral'
 
-// Supplied by scripts/deploy-stack.sh or by your deployment command.
+// Supplied by azd preprovision hooks or by your deployment command.
 param adminGroupDisplayName = ''
 param adminGroupObjectId = ''
 
