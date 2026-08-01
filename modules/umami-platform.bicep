@@ -59,6 +59,9 @@ param nameSuffix string
 @description('Common tags applied to Azure resources in this module.')
 param tags object = {}
 
+@description('Optional custom domain to bind to the container app. Leave empty to use the default Azure Container Apps domain. Both the CNAME and domain verification TXT record must be configured with your DNS provider before setting this parameter.')
+param customDomain string = ''
+
 var normalizedBaseName = toLower(replace(baseName, '_', '-'))
 var shortBaseName = take(normalizedBaseName, 18)
 var compactBaseName = replace(shortBaseName, '-', '')
@@ -265,6 +268,17 @@ resource postgresEntraAdministrator 'Microsoft.DBforPostgreSQL/flexibleServers/a
   }
 }
 
+resource customDomainManagedCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(customDomain)) {
+  parent: managedEnvironment
+  name: 'mcert-${nameSuffix}'
+  location: location
+  tags: tags
+  properties: {
+    subjectName: customDomain
+    domainControlValidation: 'CNAME'
+  }
+}
+
 resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-${shortBaseName}-${nameSuffix}'
   location: location
@@ -284,6 +298,13 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
         targetPort: 3000
         transport: 'Auto'
+        customDomains: empty(customDomain) ? [] : [
+          {
+            name: customDomain
+            bindingType: 'SniEnabled'
+            certificateId: customDomainManagedCert.id
+          }
+        ]
       }
       secrets: [
         {
@@ -335,6 +356,8 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
 
 output containerAppName string = umamiContainerApp.name
 output containerAppUrl string = 'https://${umamiContainerApp.properties.configuration.ingress.fqdn}'
+output containerAppFqdn string = umamiContainerApp.properties.configuration.ingress.fqdn
+output customDomainVerificationId string = managedEnvironment.properties.customDomainConfiguration.customDomainVerificationId
 output postgresServerName string = postgresServer.name
 output adminGroupDisplayName string = adminGroupDisplayName
 output keyVaultName string = keyVault.name
