@@ -13,6 +13,7 @@ GITHUB_BRANCH="main"
 GITHUB_ENVIRONMENT="prod"
 ROLE_SCOPE=""
 CONFIGURE_GITHUB=false
+CONFIGURE_DEPLOYMENT_SECRETS=false
 
 readonly GRAPH_APP_ID="00000003-0000-0000-c000-000000000000"
 readonly GRAPH_GROUP_READWRITE_ALL_APP_ROLE_ID="62a82d76-70ea-41e2-9197-370581804d09"
@@ -42,6 +43,8 @@ Options:
                                   Default: current subscription
   --configure-github              Write AZURE_CLIENT_ID, AZURE_TENANT_ID, and AZURE_SUBSCRIPTION_ID
                                   to GitHub repository secrets with gh.
+  --configure-deployment-secrets  Ensure GitHub environment secrets UMAMI_POSTGRES_ADMIN_PASSWORD
+                                  and UMAMI_APP_SECRET exist for the selected environment.
   --help                          Show this message.
 
 This script bootstraps the Azure-side identity used by .github/workflows/deploy.yml.
@@ -86,6 +89,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --configure-github)
       CONFIGURE_GITHUB=true
+      shift
+      ;;
+    --configure-deployment-secrets)
+      CONFIGURE_DEPLOYMENT_SECRETS=true
       shift
       ;;
     --help)
@@ -247,11 +254,52 @@ configure_github_secrets() {
   gh secret set AZURE_SUBSCRIPTION_ID --repo "${repo}" --body "${subscription_id}" >/dev/null
 }
 
+generate_secret() {
+  openssl rand -base64 48 | tr -d '\n' | cut -c1-48
+}
+
+ensure_environment_secret() {
+  local repo="$1"
+  local environment="$2"
+  local secret_name="$3"
+  local existing_count
+
+  existing_count="$(
+    gh secret list \
+      --repo "${repo}" \
+      --env "${environment}" \
+      --json name \
+      --jq "[.[] | select(.name == \"${secret_name}\")] | length"
+  )"
+
+  if [[ "${existing_count}" != "0" ]]; then
+    return
+  fi
+
+  gh secret set "${secret_name}" \
+    --repo "${repo}" \
+    --env "${environment}" \
+    --body "$(generate_secret)" \
+    >/dev/null
+}
+
+configure_deployment_secrets() {
+  local repo="$1"
+  local environment="$2"
+
+  ensure_environment_secret "${repo}" "${environment}" "UMAMI_POSTGRES_ADMIN_PASSWORD"
+  ensure_environment_secret "${repo}" "${environment}" "UMAMI_APP_SECRET"
+}
+
 require_command az
 require_command git
 
-if [[ "${CONFIGURE_GITHUB}" == "true" ]]; then
+if [[ "${CONFIGURE_GITHUB}" == "true" || "${CONFIGURE_DEPLOYMENT_SECRETS}" == "true" ]]; then
   require_command gh
+fi
+
+if [[ "${CONFIGURE_DEPLOYMENT_SECRETS}" == "true" ]]; then
+  require_command openssl
 fi
 
 if [[ -z "${GITHUB_REPOSITORY}" ]]; then
@@ -309,6 +357,10 @@ if [[ "${CONFIGURE_GITHUB}" == "true" ]]; then
   configure_github_secrets "${GITHUB_REPOSITORY}" "${IDENTITY_CLIENT_ID}" "${TENANT_ID}" "${SUBSCRIPTION_ID}"
 fi
 
+if [[ "${CONFIGURE_DEPLOYMENT_SECRETS}" == "true" ]]; then
+  configure_deployment_secrets "${GITHUB_REPOSITORY}" "${GITHUB_ENVIRONMENT}"
+fi
+
 cat <<EOF
 Bootstrap complete.
 
@@ -327,6 +379,8 @@ GitHub secrets to configure:
   AZURE_CLIENT_ID=${IDENTITY_CLIENT_ID}
   AZURE_TENANT_ID=${TENANT_ID}
   AZURE_SUBSCRIPTION_ID=${SUBSCRIPTION_ID}
+  UMAMI_POSTGRES_ADMIN_PASSWORD=<environment secret:${GITHUB_ENVIRONMENT}>
+  UMAMI_APP_SECRET=<environment secret:${GITHUB_ENVIRONMENT}>
 
 Azure role assignment scope:
   ${ROLE_SCOPE}

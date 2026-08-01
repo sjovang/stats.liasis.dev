@@ -41,6 +41,8 @@ env:
   DEPLOY_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.name || vars.UMAMI_NAME || 'umami-analytics' }}
   DEPLOY_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || vars.AZURE_LOCATION || 'swedencentral' }}
   DEPLOY_ADMIN_USERS: ${{ github.event_name == 'workflow_dispatch' && inputs.admin_users || vars.UMAMI_ADMIN_USERS || '' }}
+  DEPLOY_POSTGRES_ADMIN_PASSWORD: ${{ secrets.UMAMI_POSTGRES_ADMIN_PASSWORD || '' }}
+  DEPLOY_UMAMI_APP_SECRET: ${{ secrets.UMAMI_APP_SECRET || '' }}
 
 jobs:
   deploy:
@@ -68,4 +70,10 @@ jobs:
           azd env set UMAMI_NAME "$DEPLOY_NAME" --environment "$DEPLOY_ENVIRONMENT"
           azd env set AZURE_LOCATION "$DEPLOY_REGION" --environment "$DEPLOY_ENVIRONMENT"
           azd env set UMAMI_ADMIN_USERS "$DEPLOY_ADMIN_USERS" --environment "$DEPLOY_ENVIRONMENT"
+          if [[ -z "${DEPLOY_POSTGRES_ADMIN_PASSWORD}" || -z "${DEPLOY_UMAMI_APP_SECRET}" ]]; then
+            echo "Missing required GitHub secrets UMAMI_POSTGRES_ADMIN_PASSWORD and/or UMAMI_APP_SECRET." >&2
+            exit 1
+          fi
+          azd env set POSTGRES_ADMIN_PASSWORD "$DEPLOY_POSTGRES_ADMIN_PASSWORD" --environment "$DEPLOY_ENVIRONMENT"
+          azd env set UMAMI_APP_SECRET "$DEPLOY_UMAMI_APP_SECRET" --environment "$DEPLOY_ENVIRONMENT"
           azd provision --environment "$DEPLOY_ENVIRONMENT" --no-prompt
