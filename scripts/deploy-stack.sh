@@ -5,17 +5,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-NAME="umami-analytics"
-REGION="swedencentral"
-STACK_NAME="umami-analytics"
-POSTGRES_ADMIN_LOGIN="umamiadmin"
+AZD_ENVIRONMENT="dev"
+NAME=""
+REGION=""
+STACK_NAME=""
+POSTGRES_ADMIN_LOGIN=""
 POSTGRES_ADMIN_PASSWORD=""
 UMAMI_APP_SECRET=""
-CONTAINER_IMAGE="ghcr.io/umami-software/umami:latest"
-POSTGRES_DATABASE_NAME="umami"
-CONTAINER_CPU="0.5"
-CONTAINER_MEMORY="1Gi"
-MAX_REPLICAS="3"
+CONTAINER_IMAGE=""
+POSTGRES_DATABASE_NAME=""
+CONTAINER_CPU=""
+CONTAINER_MEMORY=""
+MAX_REPLICAS=""
 declare -a ADMIN_USERS=()
 
 usage() {
@@ -24,18 +25,17 @@ Usage:
   scripts/deploy-stack.sh [options]
 
 Options:
-  --name VALUE                    Base workload name. Default: umami-analytics
-  --region VALUE                  Azure region. Default: swedencentral
-  --stack-name VALUE              Deployment stack name. Default: umami-analytics
-  --admin-user VALUE              User principal name to add to the Entra admin group. Repeat for multiple users.
-  --postgres-admin-login VALUE    PostgreSQL administrator login. Default: umamiadmin
-  --postgres-admin-password VALUE PostgreSQL administrator password. Required.
-  --umami-app-secret VALUE        Umami APP_SECRET value. Required.
-  --container-image VALUE         Umami container image. Default: ghcr.io/umami-software/umami:latest
-  --postgres-database VALUE       Database name. Default: umami
-  --container-cpu VALUE           Container Apps CPU allocation. Default: 0.5
-  --container-memory VALUE        Container Apps memory allocation. Default: 1Gi
-  --max-replicas VALUE            Maximum container replicas. Default: 3
+  --environment VALUE             azd environment name. Default: dev
+  --name VALUE                    Base workload name. Persisted in the azd environment.
+  --region VALUE                  Azure region. Persisted in the azd environment.
+  --stack-name VALUE              Deployment stack name. Persisted in the azd environment.
+  --admin-user VALUE              User principal name to add to the Entra admin group. Repeat to replace the saved azd environment list.
+  --postgres-admin-login VALUE    PostgreSQL administrator login. Persisted in the azd environment.
+  --container-image VALUE         Umami container image. Persisted in the azd environment.
+  --postgres-database VALUE       Database name. Persisted in the azd environment.
+  --container-cpu VALUE           Container Apps CPU allocation. Persisted in the azd environment.
+  --container-memory VALUE        Container Apps memory allocation. Persisted in the azd environment.
+  --max-replicas VALUE            Maximum container replicas. Persisted in the azd environment.
   --help                          Show this message.
 EOF
 }
@@ -44,6 +44,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --name)
       NAME="$2"
+      shift 2
+      ;;
+    --environment)
+      AZD_ENVIRONMENT="$2"
       shift 2
       ;;
     --region)
@@ -60,14 +64,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --postgres-admin-login)
       POSTGRES_ADMIN_LOGIN="$2"
-      shift 2
-      ;;
-    --postgres-admin-password)
-      POSTGRES_ADMIN_PASSWORD="$2"
-      shift 2
-      ;;
-    --umami-app-secret)
-      UMAMI_APP_SECRET="$2"
       shift 2
       ;;
     --container-image)
@@ -102,37 +98,119 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${POSTGRES_ADMIN_PASSWORD}" ]]; then
-  echo "--postgres-admin-password is required." >&2
-  exit 1
-fi
+require_command() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Required command not found: $1" >&2
+    exit 1
+  fi
+}
 
-if [[ -z "${UMAMI_APP_SECRET}" ]]; then
-  echo "--umami-app-secret is required." >&2
-  exit 1
-fi
+require_command az
+require_command azd
+require_command openssl
 
 normalize_name() {
   echo "$1" | tr '[:upper:]' '[:lower:]' | tr '_' '-'
 }
 
-json_array_from_admin_users() {
+generate_password() {
+  openssl rand -base64 48 | tr -d '\n' | cut -c1-48
+}
+
+azd_env_file() {
+  echo "${REPO_ROOT}/.azure/${AZD_ENVIRONMENT}/.env"
+}
+
+ensure_azd_environment() {
+  if [[ ! -f "$(azd_env_file)" ]]; then
+    azd env new "${AZD_ENVIRONMENT}" --no-prompt >/dev/null
+  fi
+}
+
+azd_env_get() {
+  azd env get-value "$1" --environment "${AZD_ENVIRONMENT}" 2>/dev/null || true
+}
+
+azd_env_set() {
+  azd env set "$1" "$2" --environment "${AZD_ENVIRONMENT}" >/dev/null
+}
+
+read_or_default() {
+  local explicit_value="$1"
+  local env_key="$2"
+  local default_value="$3"
+  local persisted_value
+
+  persisted_value="$(azd_env_get "${env_key}")"
+
+  if [[ -n "${explicit_value}" ]]; then
+    echo "${explicit_value}"
+  elif [[ -n "${persisted_value}" ]]; then
+    echo "${persisted_value}"
+  else
+    echo "${default_value}"
+  fi
+}
+
+read_saved_admin_users() {
+  local persisted_value
+  persisted_value="$(azd_env_get "UMAMI_ADMIN_USERS")"
+
+  if [[ -n "${persisted_value}" ]]; then
+    IFS=';' read -r -a ADMIN_USERS <<< "${persisted_value}"
+  fi
+}
+
+persist_admin_users() {
   if [[ ${#ADMIN_USERS[@]} -eq 0 ]]; then
-    echo "[]"
+    azd_env_set "UMAMI_ADMIN_USERS" ""
     return
   fi
 
-  local json="["
-  local index
-  for index in "${!ADMIN_USERS[@]}"; do
-    if [[ "${index}" -gt 0 ]]; then
-      json+=","
+  local joined=""
+  local admin_user
+  for admin_user in "${ADMIN_USERS[@]}"; do
+    if [[ -n "${joined}" ]]; then
+      joined="${joined};"
     fi
-    json+="\"${ADMIN_USERS[$index]}\""
+    joined="${joined}${admin_user}"
   done
-  json+="]"
-  echo "${json}"
+
+  azd_env_set "UMAMI_ADMIN_USERS" "${joined}"
 }
+
+ensure_azd_environment
+
+if [[ ${#ADMIN_USERS[@]} -eq 0 ]]; then
+  read_saved_admin_users
+fi
+
+NAME="$(read_or_default "${NAME}" "UMAMI_NAME" "umami-analytics")"
+REGION="$(read_or_default "${REGION}" "AZURE_LOCATION" "swedencentral")"
+STACK_NAME="$(read_or_default "${STACK_NAME}" "UMAMI_STACK_NAME" "${NAME}")"
+POSTGRES_ADMIN_LOGIN="$(read_or_default "${POSTGRES_ADMIN_LOGIN}" "UMAMI_POSTGRES_ADMIN_LOGIN" "umamiadmin")"
+UMAMI_APP_SECRET="$(read_or_default "${UMAMI_APP_SECRET}" "UMAMI_APP_SECRET" "")"
+CONTAINER_IMAGE="$(read_or_default "${CONTAINER_IMAGE}" "UMAMI_CONTAINER_IMAGE" "ghcr.io/umami-software/umami:latest")"
+POSTGRES_DATABASE_NAME="$(read_or_default "${POSTGRES_DATABASE_NAME}" "UMAMI_POSTGRES_DATABASE_NAME" "umami")"
+CONTAINER_CPU="$(read_or_default "${CONTAINER_CPU}" "UMAMI_CONTAINER_CPU" "0.5")"
+CONTAINER_MEMORY="$(read_or_default "${CONTAINER_MEMORY}" "UMAMI_CONTAINER_MEMORY" "1Gi")"
+MAX_REPLICAS="$(read_or_default "${MAX_REPLICAS}" "UMAMI_MAX_REPLICAS" "3")"
+
+if [[ -z "${UMAMI_APP_SECRET}" ]]; then
+  UMAMI_APP_SECRET="$(generate_password)"
+fi
+
+azd_env_set "UMAMI_NAME" "${NAME}"
+azd_env_set "AZURE_LOCATION" "${REGION}"
+azd_env_set "UMAMI_STACK_NAME" "${STACK_NAME}"
+azd_env_set "UMAMI_POSTGRES_ADMIN_LOGIN" "${POSTGRES_ADMIN_LOGIN}"
+azd_env_set "UMAMI_APP_SECRET" "${UMAMI_APP_SECRET}"
+azd_env_set "UMAMI_CONTAINER_IMAGE" "${CONTAINER_IMAGE}"
+azd_env_set "UMAMI_POSTGRES_DATABASE_NAME" "${POSTGRES_DATABASE_NAME}"
+azd_env_set "UMAMI_CONTAINER_CPU" "${CONTAINER_CPU}"
+azd_env_set "UMAMI_CONTAINER_MEMORY" "${CONTAINER_MEMORY}"
+azd_env_set "UMAMI_MAX_REPLICAS" "${MAX_REPLICAS}"
+persist_admin_users
 
 SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 NORMALIZED_NAME="$(normalize_name "${NAME}")"
@@ -141,7 +219,7 @@ SUBSCRIPTION_SUFFIX="$(printf '%s' "${SUBSCRIPTION_ID//-/}" | cut -c1-6)"
 ADMIN_GROUP_DISPLAY_NAME="grp-${SHORT_NAME}-${SUBSCRIPTION_SUFFIX}-db-admins"
 ADMIN_GROUP_MAIL_NICKNAME="$(printf '%s' "${ADMIN_GROUP_DISPLAY_NAME}" | tr -d '-' | cut -c1-64)"
 ADMIN_GROUP_UNIQUE_NAME="$(printf 'grp%s%sdbadmins' "${SHORT_NAME//-/}" "${SUBSCRIPTION_SUFFIX}" | cut -c1-64)"
-ADMIN_USERS_JSON="$(json_array_from_admin_users)"
+POSTGRES_ADMIN_PASSWORD="$(generate_password)"
 
 GROUP_LOOKUP_URL="https://graph.microsoft.com/v1.0/groups(uniqueName='${ADMIN_GROUP_UNIQUE_NAME}')"
 
@@ -185,7 +263,6 @@ az stack sub create \
   --parameters @"${REPO_ROOT}/main.bicepparam" \
   --parameters name="${NAME}" \
   --parameters region="${REGION}" \
-  --parameters adminUsers="${ADMIN_USERS_JSON}" \
   --parameters adminGroupDisplayName="${ADMIN_GROUP_DISPLAY_NAME}" \
   --parameters adminGroupObjectId="${ADMIN_GROUP_OBJECT_ID}" \
   --parameters postgresAdminLogin="${POSTGRES_ADMIN_LOGIN}" \

@@ -8,11 +8,8 @@ param name string = 'umami-analytics'
 @description('Azure region for all deployed resources.')
 param region string = 'swedencentral'
 
-@description('List of user principal names to add to the Microsoft Entra database admin group.')
-param adminUsers array = []
-
 @description('Display name of the Microsoft Entra database admin group. This is typically supplied by the deployment wrapper after ensuring the group exists.')
-param adminGroupDisplayName string
+param adminGroupDisplayName string = ''
 
 @description('Object ID of the Microsoft Entra database admin group. This is typically supplied by the deployment wrapper after ensuring the group exists.')
 param adminGroupObjectId string
@@ -23,11 +20,11 @@ param adminGroupObjectId string
 param postgresAdminLogin string = 'umamiadmin'
 
 @secure()
-@description('Administrator password for the PostgreSQL flexible server.')
+@description('Administrator password for the PostgreSQL flexible server. The deployment wrapper can generate and pass this automatically.')
 param postgresAdminPassword string
 
 @secure()
-@description('Random application secret used by Umami.')
+@description('Random application secret used by Umami. The deployment wrapper can generate and pass this automatically.')
 param umamiAppSecret string
 
 @description('Container image for the Umami application.')
@@ -52,10 +49,10 @@ param maxReplicas int = 3
 var normalizedName = toLower(replace(name, '_', '-'))
 var shortName = take(normalizedName, 18)
 var nameSuffix = take(uniqueString(subscription().subscriptionId, normalizedName, region), 6)
+var effectiveAdminGroupDisplayName = empty(adminGroupDisplayName) ? 'grp-${shortName}-${nameSuffix}-db-admins' : adminGroupDisplayName
 var resourceGroupName = 'rg-${shortName}-${nameSuffix}'
 var tags = {
   application: 'umami'
-  adminUsersCount: string(length(adminUsers))
   environment: 'shared'
   workload: normalizedName
   managedBy: 'bicep'
@@ -73,7 +70,7 @@ module umamiPlatform './modules/umami-platform.bicep' = {
   params: {
     baseName: name
     location: region
-    adminGroupDisplayName: adminGroupDisplayName
+    adminGroupDisplayName: effectiveAdminGroupDisplayName
     adminGroupObjectId: adminGroupObjectId
     postgresAdminLogin: postgresAdminLogin
     postgresAdminPassword: postgresAdminPassword
@@ -93,4 +90,4 @@ output containerAppName string = umamiPlatform.outputs.containerAppName
 output containerAppUrl string = umamiPlatform.outputs.containerAppUrl
 output postgresServerName string = umamiPlatform.outputs.postgresServerName
 output adminGroupDisplayName string = umamiPlatform.outputs.adminGroupDisplayName
-output adminUsersConfigured int = length(adminUsers)
+output keyVaultName string = umamiPlatform.outputs.keyVaultName

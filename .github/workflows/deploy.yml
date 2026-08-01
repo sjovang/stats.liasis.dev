@@ -1,0 +1,84 @@
+name: Deploy Umami
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: azd environment name
+        required: true
+        default: prod
+        type: string
+      name:
+        description: Base workload name
+        required: true
+        default: umami-analytics
+        type: string
+      region:
+        description: Azure region
+        required: true
+        default: swedencentral
+        type: string
+      admin_users:
+        description: Comma-separated Entra UPNs to place in the PostgreSQL admin group
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-umami-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
+  cancel-in-progress: false
+
+env:
+  AZURE_CORE_OUTPUT: none
+  DEPLOY_ENVIRONMENT: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
+  DEPLOY_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.name || vars.UMAMI_NAME || 'umami-analytics' }}
+  DEPLOY_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || vars.AZURE_LOCATION || 'swedencentral' }}
+  DEPLOY_ADMIN_USERS: ${{ github.event_name == 'workflow_dispatch' && inputs.admin_users || vars.UMAMI_ADMIN_USERS || '' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install azd
+        uses: Azure/setup-azd@v2
+
+      - name: Run deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          args=(
+            --environment "$DEPLOY_ENVIRONMENT"
+            --name "$DEPLOY_NAME"
+            --region "$DEPLOY_REGION"
+          )
+
+          if [[ -n "${DEPLOY_ADMIN_USERS}" ]]; then
+            IFS=',' read -r -a admin_users <<< "${DEPLOY_ADMIN_USERS}"
+            for admin_user in "${admin_users[@]}"; do
+              trimmed_user="$(echo "${admin_user}" | xargs)"
+              if [[ -n "${trimmed_user}" ]]; then
+                args+=(--admin-user "${trimmed_user}")
+              fi
+            done
+          fi
+
+          ./scripts/deploy-stack.sh "${args[@]}"

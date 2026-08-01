@@ -2,7 +2,6 @@ using './main.bicep'
 
 param name = 'umami-analytics'
 param region = 'swedencentral'
-param adminUsers = []
 
 // Supplied by scripts/deploy-stack.sh or by your deployment command.
 param adminGroupDisplayName = ''
