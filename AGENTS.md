@@ -28,3 +28,4 @@ When proposing or implementing changes in this repository:
 - Do **not** introduce a full Kubernetes/AKS design unless requirements explicitly change.
 - Keep the **PostgreSQL + Entra ID admin group** model as the default database administration approach.
 - Ensure any infrastructure code, parameters, and documentation stay aligned with the need to provide **UPNs as deployment input** for admin-group membership.
+- Use **Conventional Commits** format for all commit messages (for example: `feat: ...`, `fix: ...`, `docs: ...`).
