@@ -18,10 +18,10 @@ Deploy a self-hosted [Umami Analytics](https://umami.is/) service in Azure with 
 
 - `main.bicep` - subscription-scope entrypoint that creates the resource group
 - `modules/umami-platform.bicep` - resource-group resources for Umami
-- `main.parameters.json` - azd parameter mapping from environment variables to Bicep parameters
-- `main.bicepparam` - sample Bicep parameter file with the requested defaults
-- `azure.yaml` - azd project configuration, infra path/module wiring, and preprovision hook registration
-- `scripts/azd-preprovision.sh` - hook that creates or updates the Entra admin group, resolves `adminUsers`, and prepares azd environment values before provisioning
+- `main.bicepparam` - Bicep parameter file that reads all values from azd environment variables
+- `azure.yaml` - azd project configuration, infra path/module wiring, and hook registration
+- `scripts/azd-preprovision.sh` - hook that creates or updates the Entra admin group, resolves `adminUsers`, generates secrets, and prepares azd environment values before provisioning
+- `scripts/azd-postprovision.sh` - hook that waits for Umami to be healthy and rotates the default admin credentials via the API
 - `scripts/bootstrap-github-identity.sh` - one-time bootstrap for the GitHub Actions managed identity, OIDC trust, and required permissions
 - `AGENTS.md` - AI-agent guidance for this repository
 
