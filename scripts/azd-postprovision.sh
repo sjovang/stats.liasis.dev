@@ -147,4 +147,4 @@ fi
 
 echo "Admin credentials rotated successfully."
 echo "  Username: ${UMAMI_ADMIN_USERNAME}"
-echo "  Password: (stored in azd env as UMAMI_ADMIN_PASSWORD)"
+echo "  Password: ${UMAMI_ADMIN_PASSWORD}"
