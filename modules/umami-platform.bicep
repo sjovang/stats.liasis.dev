@@ -59,6 +59,9 @@ param nameSuffix string
 @description('Common tags applied to Azure resources in this module.')
 param tags object = {}
 
+@description('Optional custom domain to bind to the container app. Leave empty to use the default Azure Container Apps domain. Both the CNAME and domain verification TXT record must be configured with your DNS provider before setting this parameter.')
+param customDomain string = ''
+
 var normalizedBaseName = toLower(replace(baseName, '_', '-'))
 var shortBaseName = take(normalizedBaseName, 18)
 var compactBaseName = replace(shortBaseName, '-', '')
@@ -284,6 +287,12 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
         targetPort: 3000
         transport: 'Auto'
+        customDomains: empty(customDomain) ? [] : [
+          {
+            name: customDomain
+            bindingType: 'Disabled'
+          }
+        ]
       }
       secrets: [
         {
@@ -335,6 +344,8 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
 
 output containerAppName string = umamiContainerApp.name
 output containerAppUrl string = 'https://${umamiContainerApp.properties.configuration.ingress.fqdn}'
+output containerAppFqdn string = umamiContainerApp.properties.configuration.ingress.fqdn
+output customDomainVerificationId string = managedEnvironment.properties.customDomainConfiguration.customDomainVerificationId
 output postgresServerName string = postgresServer.name
 output adminGroupDisplayName string = adminGroupDisplayName
 output keyVaultName string = keyVault.name

@@ -17,3 +17,4 @@ param containerImage = readEnvironmentVariable('UMAMI_CONTAINER_IMAGE', 'ghcr.io
 param containerCpu = readEnvironmentVariable('UMAMI_CONTAINER_CPU', '0.5')
 param containerMemory = readEnvironmentVariable('UMAMI_CONTAINER_MEMORY', '1Gi')
 param maxReplicas = int(readEnvironmentVariable('UMAMI_MAX_REPLICAS', '3'))
+param customDomain = readEnvironmentVariable('UMAMI_CUSTOM_DOMAIN', '')

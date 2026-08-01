@@ -55,6 +55,9 @@ param containerMemory string = '1Gi'
 @maxValue(10)
 param maxReplicas int = 3
 
+@description('Optional custom domain to bind to the container app. Leave empty to use the default Azure Container Apps domain. Configure the required DNS records shown in the deployment outputs before setting this parameter.')
+param customDomain string = ''
+
 var normalizedName = toLower(replace(name, '_', '-'))
 var shortName = take(normalizedName, 18)
 var nameSuffix = take(uniqueString(subscription().subscriptionId, normalizedName, region), 6)
@@ -91,6 +94,7 @@ module umamiPlatform './modules/umami-platform.bicep' = {
     containerCpu: containerCpu
     containerMemory: containerMemory
     maxReplicas: maxReplicas
+    customDomain: customDomain
     nameSuffix: nameSuffix
     tags: tags
   }
@@ -99,6 +103,13 @@ module umamiPlatform './modules/umami-platform.bicep' = {
 output resourceGroupName string = umamiResourceGroup.name
 output containerAppName string = umamiPlatform.outputs.containerAppName
 output containerAppUrl string = umamiPlatform.outputs.containerAppUrl
+output containerAppFqdn string = umamiPlatform.outputs.containerAppFqdn
 output postgresServerName string = umamiPlatform.outputs.postgresServerName
 output adminGroupDisplayName string = umamiPlatform.outputs.adminGroupDisplayName
 output keyVaultName string = umamiPlatform.outputs.keyVaultName
+
+// DNS records required to configure a custom domain.
+// containerAppFqdn is always the CNAME target regardless of whether customDomain is set.
+// Set customDomain once both records are in place and redeploy.
+output dnsRecordCname string = 'CNAME  ${empty(customDomain) ? '<your-hostname>' : customDomain}  →  ${umamiPlatform.outputs.containerAppFqdn}'
+output dnsRecordTxt string = 'TXT    asuid.${empty(customDomain) ? '<your-hostname>' : customDomain}  →  ${umamiPlatform.outputs.customDomainVerificationId}'
