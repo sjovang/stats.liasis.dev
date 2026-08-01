@@ -31,6 +31,14 @@ param postgresDatabaseName string
 @description('Random application secret used by Umami. The azd preprovision hook can generate and pass this automatically.')
 param umamiAppSecret string
 
+@description('Umami admin UI username.')
+@minLength(1)
+param umamiAdminUsername string = 'admin'
+
+@secure()
+@description('Umami admin UI password. Stored in Key Vault after provisioning for safe retrieval.')
+param umamiAdminPassword string
+
 @description('Container image for the Umami application.')
 param containerImage string
 
@@ -210,6 +218,22 @@ resource appSecretSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   name: 'app-secret'
   properties: {
     value: umamiAppSecret
+  }
+}
+
+resource umamiAdminUsernameSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'umami-admin-username'
+  properties: {
+    value: umamiAdminUsername
+  }
+}
+
+resource umamiAdminPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'umami-admin-password'
+  properties: {
+    value: umamiAdminPassword
   }
 }
 

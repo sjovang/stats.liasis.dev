@@ -145,6 +145,7 @@ if ! printf '%s' "${update_response}" | grep -q '"id"'; then
   echo "Warning: credential update may have failed. Response: ${update_response}" >&2
 fi
 
-echo "Admin credentials rotated successfully."
-echo "  Username: ${UMAMI_ADMIN_USERNAME}"
-echo "  Password: ${UMAMI_ADMIN_PASSWORD}"
+KV_NAME="$(az keyvault list --resource-group "${RESOURCE_GROUP}" --query '[0].name' -o tsv 2>/dev/null)"
+echo "Admin credentials rotated and stored in Key Vault."
+echo "  Username secret : ${KV_NAME}/secrets/umami-admin-username"
+echo "  Password secret : ${KV_NAME}/secrets/umami-admin-password"
