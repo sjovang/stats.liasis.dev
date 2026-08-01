@@ -36,7 +36,7 @@
       "value": "${UMAMI_CONTAINER_MEMORY}"
     },
     "maxReplicas": {
-      "value": "${UMAMI_MAX_REPLICAS}"
+      "value": "[int('${UMAMI_MAX_REPLICAS}')]"
     }
   }
 }

@@ -14,4 +14,4 @@ param umamiAppSecret = ''
 param containerImage = 'ghcr.io/umami-software/umami:latest'
 param containerCpu = '0.5'
 param containerMemory = '1Gi'
-param maxReplicas = '3'
+param maxReplicas = 3

@@ -51,7 +51,7 @@ read_or_default() {
 }
 
 trim_value() {
-  echo "$1" | xargs
+  printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'
 }
 
 dedupe_admin_users() {
@@ -129,6 +129,11 @@ UMAMI_APP_SECRET="$(trim_value "$(azd_env_get "UMAMI_APP_SECRET")")"
 
 if [[ ! "${MAX_REPLICAS}" =~ ^[0-9]+$ ]]; then
   echo "UMAMI_MAX_REPLICAS must be a whole number, got '${MAX_REPLICAS}'." >&2
+  exit 1
+fi
+
+if (( MAX_REPLICAS < 1 || MAX_REPLICAS > 10 )); then
+  echo "UMAMI_MAX_REPLICAS must be between 1 and 10, got '${MAX_REPLICAS}'." >&2
   exit 1
 fi
 

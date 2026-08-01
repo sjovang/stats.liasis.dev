@@ -43,14 +43,15 @@ param containerCpu string = '0.5'
 param containerMemory string = '1Gi'
 
 @description('Maximum number of replicas for the Umami container app.')
-param maxReplicas string = '3'
+@minValue(1)
+@maxValue(10)
+param maxReplicas int = 3
 
 var normalizedName = toLower(replace(name, '_', '-'))
 var shortName = take(normalizedName, 18)
 var nameSuffix = take(uniqueString(subscription().subscriptionId, normalizedName, region), 6)
 var effectiveAdminGroupDisplayName = empty(adminGroupDisplayName) ? 'grp-${shortName}-${nameSuffix}-db-admins' : adminGroupDisplayName
 var resourceGroupName = 'rg-${shortName}-${nameSuffix}'
-var resolvedMaxReplicas = int(maxReplicas)
 var tags = {
   application: 'umami'
   environment: 'shared'
@@ -79,7 +80,7 @@ module umamiPlatform './modules/umami-platform.bicep' = {
     containerImage: containerImage
     containerCpu: containerCpu
     containerMemory: containerMemory
-    maxReplicas: resolvedMaxReplicas
+    maxReplicas: maxReplicas
     nameSuffix: nameSuffix
     tags: tags
   }
