@@ -156,3 +156,44 @@ The operator running `scripts/bootstrap-github-identity.sh` needs permission to:
 ## Current networking model
 
 This first version keeps PostgreSQL public network access enabled and adds the `0.0.0.0` firewall rule that allows Azure services to connect. That keeps the initial Container Apps deployment simple, but it is a good candidate for a later hardening pass with private networking.
+
+## Cleaning up a deployment
+
+### Remove Azure resources
+
+`azd down` deletes all provisioned Azure resources for the selected environment, including the resource group and everything inside it:
+
+```bash
+azd down --environment dev
+```
+
+Because Key Vault is deployed with `enableSoftDelete: true` and a 7-day retention, the vault is soft-deleted rather than immediately purged. If you want to reuse the same name in a later deployment, purge it manually:
+
+```bash
+az keyvault purge --name <vault-name> --location <region>
+```
+
+The vault name is printed in `azd provision` output, or you can list soft-deleted vaults with `az keyvault list-deleted`.
+
+### Remove the Entra ID admin group
+
+The Microsoft Entra security group is created by the preprovision hook and is not tracked by the Bicep deployment, so `azd down` does not remove it. Delete it manually after tearing down:
+
+```bash
+GROUP_ID=$(az ad group show --group <group-display-name> --query id -o tsv)
+az ad group delete --group "$GROUP_ID"
+```
+
+The group display name follows the pattern `grp-<short-name>-<suffix>-db-admins` and is stored in the azd environment as `ADMIN_GROUP_DISPLAY_NAME`:
+
+```bash
+azd env get-value ADMIN_GROUP_DISPLAY_NAME --environment dev
+```
+
+### Remove the local azd environment
+
+Once Azure resources are gone, remove the local environment state:
+
+```bash
+rm -rf .azure/<environment>
+```
