@@ -43,7 +43,9 @@ fi
 # Resolve the Container App URL from Azure
 # ---------------------------------------------------------------------------
 
-RESOURCE_GROUP="$(az group list --query "[?starts_with(name, 'rg-${UMAMI_NAME}')].name | [0]" -o tsv 2>/dev/null)"
+NORMALIZED_NAME="$(printf '%s' "${UMAMI_NAME}" | tr '[:upper:]' '[:lower:]' | tr '_' '-')"
+SHORT_NAME="$(printf '%s' "${NORMALIZED_NAME}" | cut -c1-18)"
+RESOURCE_GROUP="$(az group list --query "[?starts_with(name, 'rg-${SHORT_NAME}-')].name | [0]" -o tsv 2>/dev/null)"
 
 if [[ -z "${RESOURCE_GROUP}" ]]; then
   echo "Could not find resource group for '${UMAMI_NAME}'. Skipping credential rotation." >&2
@@ -142,7 +144,8 @@ update_response="$(curl -sf \
   2>/dev/null || true)"
 
 if ! printf '%s' "${update_response}" | grep -q '"id"'; then
-  echo "Warning: credential update may have failed. Response: ${update_response}" >&2
+  echo "Credential update failed. Response: ${update_response}" >&2
+  exit 1
 fi
 
 KV_NAME="$(az keyvault list --resource-group "${RESOURCE_GROUP}" --query '[0].name' -o tsv 2>/dev/null)"
