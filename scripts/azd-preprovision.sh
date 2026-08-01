@@ -50,6 +50,10 @@ read_or_default() {
   fi
 }
 
+trim_value() {
+  echo "$1" | xargs
+}
+
 dedupe_admin_users() {
   local seen=""
   local user
@@ -119,9 +123,22 @@ CONTAINER_IMAGE="$(read_or_default "UMAMI_CONTAINER_IMAGE" "ghcr.io/umami-softwa
 POSTGRES_DATABASE_NAME="$(read_or_default "UMAMI_POSTGRES_DATABASE_NAME" "umami")"
 CONTAINER_CPU="$(read_or_default "UMAMI_CONTAINER_CPU" "0.5")"
 CONTAINER_MEMORY="$(read_or_default "UMAMI_CONTAINER_MEMORY" "1Gi")"
-MAX_REPLICAS="$(read_or_default "UMAMI_MAX_REPLICAS" "3")"
-POSTGRES_ADMIN_PASSWORD="$(generate_password)"
-UMAMI_APP_SECRET="$(generate_password)"
+MAX_REPLICAS="$(trim_value "$(read_or_default "UMAMI_MAX_REPLICAS" "3")")"
+POSTGRES_ADMIN_PASSWORD="$(trim_value "$(azd_env_get "POSTGRES_ADMIN_PASSWORD")")"
+UMAMI_APP_SECRET="$(trim_value "$(azd_env_get "UMAMI_APP_SECRET")")"
+
+if [[ ! "${MAX_REPLICAS}" =~ ^[0-9]+$ ]]; then
+  echo "UMAMI_MAX_REPLICAS must be a whole number, got '${MAX_REPLICAS}'." >&2
+  exit 1
+fi
+
+if [[ -z "${POSTGRES_ADMIN_PASSWORD}" ]]; then
+  POSTGRES_ADMIN_PASSWORD="$(generate_password)"
+fi
+
+if [[ -z "${UMAMI_APP_SECRET}" ]]; then
+  UMAMI_APP_SECRET="$(generate_password)"
+fi
 
 azd_env_set "UMAMI_NAME" "${NAME}"
 azd_env_set "AZURE_LOCATION" "${REGION}"
