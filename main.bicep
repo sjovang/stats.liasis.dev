@@ -28,6 +28,14 @@ param postgresAdminPassword string
 @description('Random application secret used by Umami. The azd preprovision hook can generate and pass this automatically.')
 param umamiAppSecret string
 
+@description('Umami admin UI username. The azd preprovision hook sets this before the postprovision credential-rotation step.')
+@minLength(1)
+param umamiAdminUsername string = 'admin'
+
+@secure()
+@description('Umami admin UI password. The azd preprovision hook generates this automatically and stores it in Key Vault.')
+param umamiAdminPassword string
+
 @description('Container image for the Umami application.')
 param containerImage string = 'ghcr.io/umami-software/umami:latest'
 
@@ -77,6 +85,8 @@ module umamiPlatform './modules/umami-platform.bicep' = {
     postgresAdminPassword: postgresAdminPassword
     postgresDatabaseName: postgresDatabaseName
     umamiAppSecret: umamiAppSecret
+    umamiAdminUsername: umamiAdminUsername
+    umamiAdminPassword: umamiAdminPassword
     containerImage: containerImage
     containerCpu: containerCpu
     containerMemory: containerMemory

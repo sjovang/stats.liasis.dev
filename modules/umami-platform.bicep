@@ -31,6 +31,14 @@ param postgresDatabaseName string
 @description('Random application secret used by Umami. The azd preprovision hook can generate and pass this automatically.')
 param umamiAppSecret string
 
+@description('Umami admin UI username.')
+@minLength(1)
+param umamiAdminUsername string = 'admin'
+
+@secure()
+@description('Umami admin UI password. Stored in Key Vault after provisioning for safe retrieval.')
+param umamiAdminPassword string
+
 @description('Container image for the Umami application.')
 param containerImage string
 
@@ -213,6 +221,31 @@ resource appSecretSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   }
 }
 
+resource umamiAdminUsernameSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'umami-admin-username'
+  properties: {
+    value: umamiAdminUsername
+  }
+}
+
+resource umamiAdminPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'umami-admin-password'
+  properties: {
+    value: umamiAdminPassword
+  }
+}
+
+resource postgresExtensions 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = {
+  parent: postgresServer
+  name: 'azure.extensions'
+  properties: {
+    value: 'pgcrypto'
+    source: 'user-override'
+  }
+}
+
 resource postgresAllowAzureServices 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
   parent: postgresServer
   name: 'allow-azure-services'
@@ -296,6 +329,7 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
     keyVaultContainerAppAccess
     postgresDatabase
     postgresAllowAzureServices
+    postgresExtensions
   ]
 }
 
