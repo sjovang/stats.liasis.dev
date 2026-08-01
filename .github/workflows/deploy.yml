@@ -64,21 +64,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          args=(
-            --environment "$DEPLOY_ENVIRONMENT"
-            --name "$DEPLOY_NAME"
-            --region "$DEPLOY_REGION"
-          )
-
-          if [[ -n "${DEPLOY_ADMIN_USERS}" ]]; then
-            IFS=',' read -r -a admin_users <<< "${DEPLOY_ADMIN_USERS}"
-            for admin_user in "${admin_users[@]}"; do
-              trimmed_user="$(echo "${admin_user}" | xargs)"
-              if [[ -n "${trimmed_user}" ]]; then
-                args+=(--admin-user "${trimmed_user}")
-              fi
-            done
-          fi
-
-          ./scripts/deploy-stack.sh "${args[@]}"
+          azd env new "$DEPLOY_ENVIRONMENT" --no-prompt
+          azd env set UMAMI_NAME "$DEPLOY_NAME" --environment "$DEPLOY_ENVIRONMENT"
+          azd env set AZURE_LOCATION "$DEPLOY_REGION" --environment "$DEPLOY_ENVIRONMENT"
+          azd env set UMAMI_ADMIN_USERS "$DEPLOY_ADMIN_USERS" --environment "$DEPLOY_ENVIRONMENT"
+          azd provision --environment "$DEPLOY_ENVIRONMENT" --no-prompt

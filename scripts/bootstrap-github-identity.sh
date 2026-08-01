@@ -47,7 +47,7 @@ Options:
 This script bootstraps the Azure-side identity used by .github/workflows/deploy.yml.
 It creates or reuses a user-assigned managed identity, grants the Azure roles required
 for subscription-scope deployments, assigns the Microsoft Graph application permissions
-used by scripts/deploy-stack.sh, and configures federated credentials for both:
+used by azd provisioning and scripts/azd-preprovision.sh, and configures federated credentials for both:
 
   - push events on the selected branch
   - workflow_dispatch runs bound to the selected GitHub environment
