@@ -213,6 +213,15 @@ resource appSecretSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   }
 }
 
+resource postgresExtensions 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = {
+  parent: postgresServer
+  name: 'azure.extensions'
+  properties: {
+    value: 'pgcrypto'
+    source: 'user-override'
+  }
+}
+
 resource postgresAllowAzureServices 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
   parent: postgresServer
   name: 'allow-azure-services'
@@ -296,6 +305,7 @@ resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
     keyVaultContainerAppAccess
     postgresDatabase
     postgresAllowAzureServices
+    postgresExtensions
   ]
 }
 
