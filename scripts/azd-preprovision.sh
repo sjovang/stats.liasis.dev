@@ -29,7 +29,9 @@ generate_password() {
 }
 
 azd_env_get() {
-  azd env get-value "$1" --environment "${AZD_ENVIRONMENT}" 2>/dev/null || true
+  local value
+  value="$(azd env get-value "$1" --environment "${AZD_ENVIRONMENT}" 2>/dev/null)" || return 0
+  echo "${value}"
 }
 
 azd_env_set() {
