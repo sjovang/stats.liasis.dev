@@ -157,6 +157,7 @@ read_saved_admin_users() {
   persisted_value="$(azd_env_get "UMAMI_ADMIN_USERS")"
 
   if [[ -n "${persisted_value}" ]]; then
+    persisted_value="${persisted_value//,/;}"
     IFS=';' read -r -a ADMIN_USERS <<< "${persisted_value}"
   fi
 }
@@ -189,7 +190,7 @@ NAME="$(read_or_default "${NAME}" "UMAMI_NAME" "umami-analytics")"
 REGION="$(read_or_default "${REGION}" "AZURE_LOCATION" "swedencentral")"
 STACK_NAME="$(read_or_default "${STACK_NAME}" "UMAMI_STACK_NAME" "${NAME}")"
 POSTGRES_ADMIN_LOGIN="$(read_or_default "${POSTGRES_ADMIN_LOGIN}" "UMAMI_POSTGRES_ADMIN_LOGIN" "umamiadmin")"
-UMAMI_APP_SECRET="$(read_or_default "${UMAMI_APP_SECRET}" "UMAMI_APP_SECRET" "")"
+UMAMI_APP_SECRET=""
 CONTAINER_IMAGE="$(read_or_default "${CONTAINER_IMAGE}" "UMAMI_CONTAINER_IMAGE" "ghcr.io/umami-software/umami:latest")"
 POSTGRES_DATABASE_NAME="$(read_or_default "${POSTGRES_DATABASE_NAME}" "UMAMI_POSTGRES_DATABASE_NAME" "umami")"
 CONTAINER_CPU="$(read_or_default "${CONTAINER_CPU}" "UMAMI_CONTAINER_CPU" "0.5")"
@@ -204,7 +205,6 @@ azd_env_set "UMAMI_NAME" "${NAME}"
 azd_env_set "AZURE_LOCATION" "${REGION}"
 azd_env_set "UMAMI_STACK_NAME" "${STACK_NAME}"
 azd_env_set "UMAMI_POSTGRES_ADMIN_LOGIN" "${POSTGRES_ADMIN_LOGIN}"
-azd_env_set "UMAMI_APP_SECRET" "${UMAMI_APP_SECRET}"
 azd_env_set "UMAMI_CONTAINER_IMAGE" "${CONTAINER_IMAGE}"
 azd_env_set "UMAMI_POSTGRES_DATABASE_NAME" "${POSTGRES_DATABASE_NAME}"
 azd_env_set "UMAMI_CONTAINER_CPU" "${CONTAINER_CPU}"
@@ -218,13 +218,12 @@ SHORT_NAME="$(printf '%s' "${NORMALIZED_NAME}" | cut -c1-18)"
 SUBSCRIPTION_SUFFIX="$(printf '%s' "${SUBSCRIPTION_ID//-/}" | cut -c1-6)"
 ADMIN_GROUP_DISPLAY_NAME="grp-${SHORT_NAME}-${SUBSCRIPTION_SUFFIX}-db-admins"
 ADMIN_GROUP_MAIL_NICKNAME="$(printf '%s' "${ADMIN_GROUP_DISPLAY_NAME}" | tr -d '-' | cut -c1-64)"
-ADMIN_GROUP_UNIQUE_NAME="$(printf 'grp%s%sdbadmins' "${SHORT_NAME//-/}" "${SUBSCRIPTION_SUFFIX}" | cut -c1-64)"
 POSTGRES_ADMIN_PASSWORD="$(generate_password)"
 
-GROUP_LOOKUP_URL="https://graph.microsoft.com/v1.0/groups(uniqueName='${ADMIN_GROUP_UNIQUE_NAME}')"
+GROUP_LOOKUP_URL="https://graph.microsoft.com/v1.0/groups?\$filter=mailNickname%20eq%20'${ADMIN_GROUP_MAIL_NICKNAME}'"
 
 set +e
-ADMIN_GROUP_OBJECT_ID="$(az rest --method get --url "${GROUP_LOOKUP_URL}" --query id -o tsv 2>/dev/null)"
+ADMIN_GROUP_OBJECT_ID="$(az rest --method get --url "${GROUP_LOOKUP_URL}" --query 'value[0].id' -o tsv 2>/dev/null)"
 LOOKUP_EXIT_CODE=$?
 set -e
 
@@ -239,8 +238,7 @@ if [[ ${LOOKUP_EXIT_CODE} -ne 0 || -z "${ADMIN_GROUP_OBJECT_ID}" ]]; then
         \"description\": \"Administrators for the Umami Analytics PostgreSQL flexible server.\",
         \"mailEnabled\": false,
         \"mailNickname\": \"${ADMIN_GROUP_MAIL_NICKNAME}\",
-        \"securityEnabled\": true,
-        \"uniqueName\": \"${ADMIN_GROUP_UNIQUE_NAME}\"
+        \"securityEnabled\": true
       }" \
       --query id \
       -o tsv

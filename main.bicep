@@ -12,6 +12,7 @@ param region string = 'swedencentral'
 param adminGroupDisplayName string = ''
 
 @description('Object ID of the Microsoft Entra database admin group. This is typically supplied by the deployment wrapper after ensuring the group exists.')
+@minLength(1)
 param adminGroupObjectId string
 
 @description('Administrator login name for the PostgreSQL flexible server.')

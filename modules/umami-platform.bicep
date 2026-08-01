@@ -10,6 +10,7 @@ param location string = resourceGroup().location
 param adminGroupDisplayName string
 
 @description('Object ID of the Microsoft Entra database admin group. Typically supplied by the deployment wrapper after ensuring the group exists.')
+@minLength(1)
 param adminGroupObjectId string
 
 @description('Administrator login name for the PostgreSQL flexible server.')
