@@ -128,6 +128,8 @@ CONTAINER_MEMORY="$(read_or_default "UMAMI_CONTAINER_MEMORY" "1Gi")"
 MAX_REPLICAS="$(trim_value "$(read_or_default "UMAMI_MAX_REPLICAS" "3")")"
 POSTGRES_ADMIN_PASSWORD="$(trim_value "$(azd_env_get "POSTGRES_ADMIN_PASSWORD")")"
 UMAMI_APP_SECRET="$(trim_value "$(azd_env_get "UMAMI_APP_SECRET")")"
+UMAMI_ADMIN_USERNAME="$(trim_value "$(read_or_default "UMAMI_ADMIN_USERNAME" "admin")")"
+UMAMI_ADMIN_PASSWORD="$(trim_value "$(azd_env_get "UMAMI_ADMIN_PASSWORD")")"
 
 if [[ ! "${MAX_REPLICAS}" =~ ^[0-9]+$ ]]; then
   echo "UMAMI_MAX_REPLICAS must be a whole number, got '${MAX_REPLICAS}'." >&2
@@ -145,6 +147,10 @@ fi
 
 if [[ -z "${UMAMI_APP_SECRET}" ]]; then
   UMAMI_APP_SECRET="$(generate_password)"
+fi
+
+if [[ -z "${UMAMI_ADMIN_PASSWORD}" ]]; then
+  UMAMI_ADMIN_PASSWORD="$(generate_password)"
 fi
 
 azd_env_set "UMAMI_NAME" "${NAME}"
@@ -202,6 +208,8 @@ azd_env_set "ADMIN_GROUP_DISPLAY_NAME" "${ADMIN_GROUP_DISPLAY_NAME}"
 azd_env_set "ADMIN_GROUP_OBJECT_ID" "${ADMIN_GROUP_OBJECT_ID}"
 azd_env_set "POSTGRES_ADMIN_PASSWORD" "${POSTGRES_ADMIN_PASSWORD}"
 azd_env_set "UMAMI_APP_SECRET" "${UMAMI_APP_SECRET}"
+azd_env_set "UMAMI_ADMIN_USERNAME" "${UMAMI_ADMIN_USERNAME}"
+azd_env_set "UMAMI_ADMIN_PASSWORD" "${UMAMI_ADMIN_PASSWORD}"
 
 if [[ ${#ADMIN_USERS[@]} -eq 0 ]]; then
   echo "Warning: UMAMI_ADMIN_USERS is empty. The admin group has no members." >&2

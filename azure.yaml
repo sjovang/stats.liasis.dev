@@ -9,5 +9,8 @@ hooks:
   preprovision:
     shell: sh
     run: ./scripts/azd-preprovision.sh
+  postprovision:
+    shell: sh
+    run: ./scripts/azd-postprovision.sh
 requiredVersions:
   azd: ">= 1.18.0"
