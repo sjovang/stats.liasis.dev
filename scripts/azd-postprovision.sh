@@ -100,7 +100,7 @@ login_response="$(curl -sf \
   -d "{\"username\": \"${DEFAULT_USERNAME}\", \"password\": \"${DEFAULT_PASSWORD}\"}" \
   2>/dev/null || true)"
 
-TOKEN="$(printf '%s' "${login_response}" | grep -o '"token":"[^"]*"' | cut -d'"' -f4)"
+TOKEN="$(printf '%s' "${login_response}" | grep -o '"token":"[^"]*"' | cut -d'"' -f4 || true)"
 
 if [[ -z "${TOKEN}" ]]; then
   # Try logging in with the already-configured credentials to verify they work.
@@ -119,7 +119,7 @@ if [[ -z "${TOKEN}" ]]; then
   exit 0
 fi
 
-USER_ID="$(printf '%s' "${login_response}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)"
+USER_ID="$(printf '%s' "${login_response}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4 || true)"
 
 if [[ -z "${USER_ID}" ]]; then
   echo "Could not determine admin user ID from login response. Skipping credential rotation." >&2
