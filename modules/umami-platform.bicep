@@ -1,0 +1,306 @@
+targetScope = 'resourceGroup'
+
+@description('Base workload name used to derive CAF-aligned resource names.')
+param baseName string
+
+@description('Azure region for all deployed resources.')
+param location string = resourceGroup().location
+
+@description('Display name of the Microsoft Entra database admin group. Typically supplied by the subscription-scope entrypoint after applying its fallback naming logic.')
+param adminGroupDisplayName string
+
+@description('Object ID of the Microsoft Entra database admin group. Typically supplied by the deployment wrapper after ensuring the group exists.')
+@minLength(1)
+param adminGroupObjectId string
+
+@description('Administrator login name for the PostgreSQL flexible server.')
+@minLength(1)
+@maxLength(63)
+param postgresAdminLogin string
+
+@secure()
+@description('Administrator password for the PostgreSQL flexible server. The deployment wrapper can generate and pass this automatically.')
+param postgresAdminPassword string
+
+@description('Default database name for Umami.')
+@minLength(1)
+@maxLength(63)
+param postgresDatabaseName string
+
+@secure()
+@description('Random application secret used by Umami. The deployment wrapper can generate and pass this automatically.')
+param umamiAppSecret string
+
+@description('Container image for the Umami application.')
+param containerImage string
+
+@description('Container Apps CPU allocation expressed as a string so fractional values such as 0.5 can be used.')
+param containerCpu string
+
+@description('Container Apps memory allocation.')
+param containerMemory string
+
+@description('Maximum number of replicas for the Umami container app.')
+@minValue(1)
+@maxValue(10)
+param maxReplicas int
+
+@description('Stable suffix used to keep related resource names aligned.')
+param nameSuffix string
+
+@description('Common tags applied to Azure resources in this module.')
+param tags object = {}
+
+var normalizedBaseName = toLower(replace(baseName, '_', '-'))
+var shortBaseName = take(normalizedBaseName, 18)
+var compactBaseName = replace(shortBaseName, '-', '')
+var keyVaultName = 'kv${take(compactBaseName, 16)}${nameSuffix}'
+var managedIdentityName = 'id-${shortBaseName}-${nameSuffix}'
+var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
+var keyVaultSecretsUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+
+resource logAnalyticsWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: 'log-${shortBaseName}-${nameSuffix}'
+  location: location
+  tags: tags
+  properties: {
+    features: {
+      disableLocalAuth: false
+      enableLogAccessUsingOnlyResourcePermissions: true
+    }
+    publicNetworkAccessForIngestion: 'Enabled'
+    publicNetworkAccessForQuery: 'Enabled'
+    retentionInDays: 30
+    sku: {
+      name: 'PerGB2018'
+    }
+    workspaceCapping: {
+      dailyQuotaGb: -1
+    }
+  }
+}
+
+resource containerAppIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: managedIdentityName
+  location: location
+  tags: tags
+}
+
+resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+  name: 'cae-${shortBaseName}-${nameSuffix}'
+  location: location
+  tags: tags
+  properties: {
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: logAnalyticsWorkspace.properties.customerId
+        sharedKey: logAnalyticsWorkspace.listKeys().primarySharedKey
+      }
+    }
+  }
+}
+
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: keyVaultName
+  location: location
+  tags: tags
+  properties: {
+    accessPolicies: []
+    createMode: 'default'
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    enabledForDeployment: false
+    enabledForDiskEncryption: false
+    enabledForTemplateDeployment: false
+    publicNetworkAccess: 'Enabled'
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    softDeleteRetentionInDays: 7
+    tenantId: tenant().tenantId
+  }
+}
+
+resource keyVaultAdminGroupAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, adminGroupObjectId, keyVaultSecretsOfficerRoleDefinitionId)
+  scope: keyVault
+  properties: {
+    principalId: adminGroupObjectId
+    principalType: 'Group'
+    roleDefinitionId: keyVaultSecretsOfficerRoleDefinitionId
+  }
+}
+
+resource keyVaultContainerAppAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, containerAppIdentity.id, keyVaultSecretsUserRoleDefinitionId)
+  scope: keyVault
+  properties: {
+    principalId: containerAppIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: keyVaultSecretsUserRoleDefinitionId
+  }
+}
+
+resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+  name: 'psqlfs-${shortBaseName}-${nameSuffix}'
+  location: location
+  sku: {
+    name: 'Standard_B1ms'
+    tier: 'Burstable'
+  }
+  tags: tags
+  properties: {
+    administratorLogin: postgresAdminLogin
+    administratorLoginPassword: postgresAdminPassword
+    authConfig: {
+      activeDirectoryAuth: 'Enabled'
+      passwordAuth: 'Enabled'
+      tenantId: tenant().tenantId
+    }
+    backup: {
+      backupRetentionDays: 7
+      geoRedundantBackup: 'Disabled'
+    }
+    highAvailability: {
+      mode: 'Disabled'
+    }
+    network: {
+      publicNetworkAccess: 'Enabled'
+    }
+    storage: {
+      autoGrow: 'Enabled'
+      storageSizeGB: 32
+    }
+    version: '16'
+  }
+}
+
+resource postgresAdminPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'postgres-admin-password'
+  properties: {
+    value: postgresAdminPassword
+  }
+}
+
+resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
+  parent: postgresServer
+  name: postgresDatabaseName
+  properties: {
+    charset: 'UTF8'
+    collation: 'en_US.utf8'
+  }
+}
+
+resource databaseUrlSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'database-url'
+  properties: {
+    value: 'postgresql://${uriComponent(postgresAdminLogin)}:${uriComponent(postgresAdminPassword)}@${postgresServer.name}.postgres.database.azure.com:5432/${uriComponent(postgresDatabaseName)}?sslmode=require'
+  }
+  dependsOn: [
+    postgresAdminPasswordSecret
+  ]
+}
+
+resource appSecretSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'app-secret'
+  properties: {
+    value: umamiAppSecret
+  }
+}
+
+resource postgresAllowAzureServices 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  parent: postgresServer
+  name: 'allow-azure-services'
+  properties: {
+    startIpAddress: '0.0.0.0'
+    endIpAddress: '0.0.0.0'
+  }
+}
+
+resource postgresEntraAdministrator 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2025-08-01' = {
+  parent: postgresServer
+  name: adminGroupObjectId
+  properties: {
+    principalName: adminGroupDisplayName
+    principalType: 'Group'
+    tenantId: tenant().tenantId
+  }
+}
+
+resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'ca-${shortBaseName}-${nameSuffix}'
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${containerAppIdentity.id}': {}
+    }
+  }
+  properties: {
+    managedEnvironmentId: managedEnvironment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        allowInsecure: false
+        targetPort: 3000
+        transport: 'Auto'
+      }
+      secrets: [
+        {
+          name: 'database-url'
+          identity: containerAppIdentity.id
+          keyVaultUrl: databaseUrlSecret.properties.secretUriWithVersion
+        }
+        {
+          name: 'app-secret'
+          identity: containerAppIdentity.id
+          keyVaultUrl: appSecretSecret.properties.secretUriWithVersion
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'umami'
+          image: containerImage
+          env: [
+            {
+              name: 'DATABASE_URL'
+              secretRef: 'database-url'
+            }
+            {
+              name: 'APP_SECRET'
+              secretRef: 'app-secret'
+            }
+          ]
+          resources: {
+            cpu: json(containerCpu)
+            memory: containerMemory
+          }
+        }
+      ]
+      scale: {
+        minReplicas: 1
+        maxReplicas: maxReplicas
+      }
+    }
+  }
+  dependsOn: [
+    keyVaultContainerAppAccess
+    postgresDatabase
+    postgresAllowAzureServices
+  ]
+}
+
+output containerAppName string = umamiContainerApp.name
+output containerAppUrl string = 'https://${umamiContainerApp.properties.configuration.ingress.fqdn}'
+output postgresServerName string = postgresServer.name
+output adminGroupDisplayName string = adminGroupDisplayName
+output keyVaultName string = keyVault.name

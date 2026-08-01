@@ -1,0 +1,5 @@
+name: stats-liasis-dev
+metadata:
+  template: stats.liasis.dev@0.0.1
+requiredVersions:
+  azd: ">= 1.18.0"
