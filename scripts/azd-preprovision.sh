@@ -162,7 +162,7 @@ NORMALIZED_NAME="$(normalize_name "${NAME}")"
 SHORT_NAME="$(printf '%s' "${NORMALIZED_NAME}" | cut -c1-18)"
 SUBSCRIPTION_SUFFIX="$(printf '%s' "${SUBSCRIPTION_ID//-/}" | cut -c1-6)"
 ADMIN_GROUP_DISPLAY_NAME="grp-${SHORT_NAME}-${SUBSCRIPTION_SUFFIX}-db-admins"
-ADMIN_GROUP_MAIL_NICKNAME="$(printf '%s' "${ADMIN_GROUP_DISPLAY_NAME}" | tr -d '-' | cut -c1-64)"
+ADMIN_GROUP_MAIL_NICKNAME="$(printf '%s' "${ADMIN_GROUP_DISPLAY_NAME}" | tr -dc '[:alnum:]' | cut -c1-64)"
 
 GROUP_LOOKUP_URL="https://graph.microsoft.com/v1.0/groups?\$filter=mailNickname%20eq%20'${ADMIN_GROUP_MAIL_NICKNAME}'"
 
