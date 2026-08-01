@@ -209,14 +209,19 @@ az deployment sub show \
 
 ### Phase 2 - configure DNS and redeploy
 
-Add both records at your DNS provider, then set the custom domain and reprovision:
+Add both records at your DNS provider:
+
+- **CNAME** — routes traffic from your domain to the container app endpoint
+- **TXT (`asuid.<hostname>`)** — Azure Container Apps requires this for domain ownership verification before it will issue a certificate. Unlike some other services, Azure does not accept the CNAME as proof of ownership; the TXT record is mandatory.
+
+Then set the custom domain and reprovision:
 
 ```bash
 azd env set UMAMI_CUSTOM_DOMAIN stats.example.com --environment dev
 azd provision --environment dev
 ```
 
-Azure validates domain ownership via the CNAME record and issues the managed certificate. The custom domain will serve HTTPS once the certificate is ready (usually within a few minutes).
+Azure validates ownership via the TXT record and issues the managed certificate automatically. The custom domain will serve HTTPS once the certificate is ready (usually within a few minutes).
 
 > **Note:** The `dnsRecordCname` and `dnsRecordTxt` outputs always show placeholder values when `UMAMI_CUSTOM_DOMAIN` is not set. Once the param is set they show the actual hostname you configured.
 
