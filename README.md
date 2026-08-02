@@ -184,7 +184,7 @@ To keep local `azd provision` inputs aligned with GitHub Actions, sync values fr
 The script creates the GitHub environment if needed and upserts:
 
 - environment secrets: `POSTGRES_ADMIN_PASSWORD`, `UMAMI_APP_SECRET`, `UMAMI_ADMIN_PASSWORD`
-- environment variables: `AZURE_LOCATION`, `UMAMI_NAME`, `UMAMI_ADMIN_USERS`, `UMAMI_ADMIN_USERNAME`, `UMAMI_POSTGRES_ADMIN_LOGIN`, `UMAMI_POSTGRES_DATABASE_NAME`, `UMAMI_CONTAINER_IMAGE`, `UMAMI_CONTAINER_CPU`, `UMAMI_CONTAINER_MEMORY`, `UMAMI_MAX_REPLICAS`, `UMAMI_CUSTOM_DOMAIN`
+- environment variables: `AZURE_LOCATION` plus all `UMAMI_*` keys in the source `.env`, except the secret keys above
 
 It only syncs deployment input keys and does not publish runtime outputs such as `resourceGroupName` or `containerAppUrl`.
 

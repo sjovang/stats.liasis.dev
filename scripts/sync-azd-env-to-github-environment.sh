@@ -17,20 +17,6 @@ readonly SECRET_KEYS=(
   "UMAMI_ADMIN_PASSWORD"
 )
 
-readonly VARIABLE_KEYS=(
-  "AZURE_LOCATION"
-  "UMAMI_NAME"
-  "UMAMI_ADMIN_USERS"
-  "UMAMI_ADMIN_USERNAME"
-  "UMAMI_POSTGRES_ADMIN_LOGIN"
-  "UMAMI_POSTGRES_DATABASE_NAME"
-  "UMAMI_CONTAINER_IMAGE"
-  "UMAMI_CONTAINER_CPU"
-  "UMAMI_CONTAINER_MEMORY"
-  "UMAMI_MAX_REPLICAS"
-  "UMAMI_CUSTOM_DOMAIN"
-)
-
 usage() {
   cat <<'EOF'
 Usage:
@@ -48,10 +34,7 @@ Optional options:
 This script reads values from .azure/<source-env>/.env and upserts the
 deployment-consistency keys to a GitHub environment using gh:
   - Secrets:   POSTGRES_ADMIN_PASSWORD, UMAMI_APP_SECRET, UMAMI_ADMIN_PASSWORD
-  - Variables: AZURE_LOCATION, UMAMI_NAME, UMAMI_ADMIN_USERS, UMAMI_ADMIN_USERNAME,
-               UMAMI_POSTGRES_ADMIN_LOGIN, UMAMI_POSTGRES_DATABASE_NAME,
-               UMAMI_CONTAINER_IMAGE, UMAMI_CONTAINER_CPU, UMAMI_CONTAINER_MEMORY,
-               UMAMI_MAX_REPLICAS, UMAMI_CUSTOM_DOMAIN
+  - Variables: AZURE_LOCATION and all UMAMI_* keys except secret keys
 EOF
 }
 
@@ -207,7 +190,17 @@ upsert_environment_variables() {
   local key
   local value
 
-  for key in "${VARIABLE_KEYS[@]}"; do
+  for key in "${!ENV_VALUES[@]}"; do
+    if [[ "${key}" != "AZURE_LOCATION" && "${key}" != UMAMI_* ]]; then
+      continue
+    fi
+
+    case "${key}" in
+      POSTGRES_ADMIN_PASSWORD|UMAMI_APP_SECRET|UMAMI_ADMIN_PASSWORD)
+        continue
+        ;;
+    esac
+
     value="${ENV_VALUES[${key}]:-}"
     if [[ -z "${value}" ]]; then
       continue
