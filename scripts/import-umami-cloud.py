@@ -168,7 +168,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--website-id",
         required=True,
-        help="Destination website_id from the self-hosted Umami instance.",
+        help=(
+            "Destination website_id from the self-hosted Umami instance. "
+            "In Umami, open the website, choose Settings/Edit, and copy the Website ID."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -178,9 +181,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--shift-timezone",
         help=(
-            "Optional IANA timezone used to shift exported timestamps. "
-            "Use this for exports affected by the known cloud timestamp offset, "
-            'for example "America/New_York".'
+            "Optional IANA timezone to write the output timestamps in. "
+            "The importer always parses the export timestamp first; when this flag is set, "
+            "it treats the export value as UTC and converts it to the timezone you provide. "
+            'Examples: "Etc/UTC", "Europe/Oslo", or "America/New_York".'
         ),
     )
     parser.add_argument(
