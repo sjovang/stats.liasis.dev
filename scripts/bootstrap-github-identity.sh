@@ -293,10 +293,7 @@ configure_deployment_secrets() {
 
 require_command az
 require_command git
-
-if [[ "${CONFIGURE_GITHUB}" == "true" || "${CONFIGURE_DEPLOYMENT_SECRETS}" == "true" ]]; then
-  require_command gh
-fi
+require_command gh
 
 if [[ "${CONFIGURE_DEPLOYMENT_SECRETS}" == "true" ]]; then
   require_command openssl
@@ -311,6 +308,14 @@ REPO_NAME_SLUG="${REPO_NAME//./-}"
 if [[ -z "${IDENTITY_NAME}" ]]; then
   IDENTITY_NAME="gha-${REPO_NAME_SLUG}-deploy"
 fi
+
+# GitHub includes numeric owner and repo IDs in OIDC subject claims to prevent
+# repo-transfer spoofing. Fetch both so federated credential subjects match exactly.
+GITHUB_REPO_JSON="$(gh api /repos/"${GITHUB_REPOSITORY}" --jq '{owner_id: .owner.id, repo_id: .id}')"
+GITHUB_OWNER_ID="$(echo "${GITHUB_REPO_JSON}" | grep -o '"owner_id":[0-9]*' | grep -o '[0-9]*')"
+GITHUB_REPO_ID="$(echo "${GITHUB_REPO_JSON}" | grep -o '"repo_id":[0-9]*' | grep -o '[0-9]*')"
+GITHUB_OWNER="${GITHUB_REPOSITORY%/*}"
+GITHUB_OIDC_REPO="repo:${GITHUB_OWNER}@${GITHUB_OWNER_ID}/${REPO_NAME}@${GITHUB_REPO_ID}"
 
 SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 TENANT_ID="$(az account show --query tenantId -o tsv)"
@@ -353,8 +358,8 @@ ENVIRONMENT_SLUG="${GITHUB_ENVIRONMENT//[^a-zA-Z0-9]/-}"
 BRANCH_CREDENTIAL_NAME="github-${REPO_NAME_SLUG}-${BRANCH_SLUG}"
 ENVIRONMENT_CREDENTIAL_NAME="github-${REPO_NAME_SLUG}-${ENVIRONMENT_SLUG}"
 
-ensure_federated_credential "${BRANCH_CREDENTIAL_NAME}" "repo:${GITHUB_REPOSITORY}:ref:refs/heads/${GITHUB_BRANCH}"
-ensure_federated_credential "${ENVIRONMENT_CREDENTIAL_NAME}" "repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}"
+ensure_federated_credential "${BRANCH_CREDENTIAL_NAME}" "${GITHUB_OIDC_REPO}:ref:refs/heads/${GITHUB_BRANCH}"
+ensure_federated_credential "${ENVIRONMENT_CREDENTIAL_NAME}" "${GITHUB_OIDC_REPO}:environment:${GITHUB_ENVIRONMENT}"
 
 if [[ "${CONFIGURE_GITHUB}" == "true" ]]; then
   configure_github_secrets "${GITHUB_REPOSITORY}" "${IDENTITY_CLIENT_ID}" "${TENANT_ID}" "${SUBSCRIPTION_ID}"
@@ -375,8 +380,8 @@ Managed identity:
   Principal ID: ${IDENTITY_PRINCIPAL_ID}
 
 GitHub OIDC trust:
-  Branch subject: repo:${GITHUB_REPOSITORY}:ref:refs/heads/${GITHUB_BRANCH}
-  Environment subject: repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}
+  Branch subject: ${GITHUB_OIDC_REPO}:ref:refs/heads/${GITHUB_BRANCH}
+  Environment subject: ${GITHUB_OIDC_REPO}:environment:${GITHUB_ENVIRONMENT}
 
 GitHub secrets to configure:
   AZURE_CLIENT_ID=${IDENTITY_CLIENT_ID}
