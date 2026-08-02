@@ -221,6 +221,9 @@ azd env set UMAMI_CUSTOM_DOMAIN stats.example.com --environment dev
 azd provision --environment dev
 ```
 
+The template now applies the domain in a staged sequence during this reprovision:
+1) attach the hostname to the container app, 2) create the managed certificate, 3) bind TLS with SNI.
+
 Azure validates ownership via the TXT record and issues the managed certificate automatically. The custom domain will serve HTTPS once the certificate is ready (usually within a few minutes).
 
 > **Note:** The `dnsRecordCname` and `dnsRecordTxt` outputs always show placeholder values when `UMAMI_CUSTOM_DOMAIN` is not set. Once the param is set they show the actual hostname you configured.

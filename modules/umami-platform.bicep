@@ -67,6 +67,8 @@ var shortBaseName = take(normalizedBaseName, 18)
 var compactBaseName = replace(shortBaseName, '-', '')
 var keyVaultName = 'kv${take(compactBaseName, 16)}${nameSuffix}'
 var managedIdentityName = 'id-${shortBaseName}-${nameSuffix}'
+var containerAppName = 'ca-${shortBaseName}-${nameSuffix}'
+var managedCertName = 'mcert-${take(uniqueString(toLower(customDomain), nameSuffix), 8)}'
 var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
 var keyVaultSecretsUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 
@@ -266,97 +268,109 @@ resource postgresEntraAdministrator 'Microsoft.DBforPostgreSQL/flexibleServers/a
     principalType: 'Group'
     tenantId: tenant().tenantId
   }
-}
-
-resource customDomainManagedCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(customDomain)) {
-  parent: managedEnvironment
-  name: 'mcert-${nameSuffix}'
-  location: location
-  tags: tags
-  properties: {
-    subjectName: customDomain
-    domainControlValidation: 'CNAME'
-  }
-}
-
-resource umamiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'ca-${shortBaseName}-${nameSuffix}'
-  location: location
-  tags: tags
-  identity: {
-    type: 'UserAssigned'
-    userAssignedIdentities: {
-      '${containerAppIdentity.id}': {}
-    }
-  }
-  properties: {
-    managedEnvironmentId: managedEnvironment.id
-    configuration: {
-      activeRevisionsMode: 'Single'
-      ingress: {
-        external: true
-        allowInsecure: false
-        targetPort: 3000
-        transport: 'Auto'
-        customDomains: empty(customDomain) ? [] : [
-          {
-            name: customDomain
-            bindingType: 'SniEnabled'
-            certificateId: customDomainManagedCert.id
-          }
-        ]
-      }
-      secrets: [
-        {
-          name: 'database-url'
-          identity: containerAppIdentity.id
-          keyVaultUrl: databaseUrlSecret.properties.secretUriWithVersion
-        }
-        {
-          name: 'app-secret'
-          identity: containerAppIdentity.id
-          keyVaultUrl: appSecretSecret.properties.secretUriWithVersion
-        }
-      ]
-    }
-    template: {
-      containers: [
-        {
-          name: 'umami'
-          image: containerImage
-          env: [
-            {
-              name: 'DATABASE_URL'
-              secretRef: 'database-url'
-            }
-            {
-              name: 'APP_SECRET'
-              secretRef: 'app-secret'
-            }
-          ]
-          resources: {
-            cpu: json(containerCpu)
-            memory: containerMemory
-          }
-        }
-      ]
-      scale: {
-        minReplicas: 1
-        maxReplicas: maxReplicas
-      }
-    }
-  }
   dependsOn: [
-    keyVaultContainerAppAccess
     postgresDatabase
     postgresAllowAzureServices
     postgresExtensions
   ]
 }
 
-output containerAppName string = umamiContainerApp.name
-output containerAppUrl string = 'https://${umamiContainerApp.properties.configuration.ingress.fqdn}'
-output containerAppFqdn string = umamiContainerApp.properties.configuration.ingress.fqdn
+resource customDomainManagedCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(customDomain)) {
+  parent: managedEnvironment
+  name: managedCertName
+  location: location
+  tags: tags
+  properties: {
+    subjectName: customDomain
+    domainControlValidation: 'CNAME'
+  }
+  dependsOn: [
+    umamiContainerAppDomainPrepare
+  ]
+}
+
+module umamiContainerAppNoDomain './umami-container-app.bicep' = if (empty(customDomain)) {
+  name: 'umami-container-app-${nameSuffix}-no-domain'
+  params: {
+    containerAppName: containerAppName
+    location: location
+    tags: tags
+    containerAppIdentityId: containerAppIdentity.id
+    managedEnvironmentId: managedEnvironment.id
+    containerImage: containerImage
+    containerCpu: containerCpu
+    containerMemory: containerMemory
+    maxReplicas: maxReplicas
+    databaseUrlSecretUri: databaseUrlSecret.properties.secretUriWithVersion
+    appSecretSecretUri: appSecretSecret.properties.secretUriWithVersion
+    customDomains: []
+  }
+  dependsOn: [
+    keyVaultContainerAppAccess
+    postgresDatabase
+    postgresAllowAzureServices
+    postgresExtensions
+    postgresEntraAdministrator
+  ]
+}
+
+module umamiContainerAppDomainPrepare './umami-container-app.bicep' = if (!empty(customDomain)) {
+  name: 'umami-container-app-${nameSuffix}-domain-prepare'
+  params: {
+    containerAppName: containerAppName
+    location: location
+    tags: tags
+    containerAppIdentityId: containerAppIdentity.id
+    managedEnvironmentId: managedEnvironment.id
+    containerImage: containerImage
+    containerCpu: containerCpu
+    containerMemory: containerMemory
+    maxReplicas: maxReplicas
+    databaseUrlSecretUri: databaseUrlSecret.properties.secretUriWithVersion
+    appSecretSecretUri: appSecretSecret.properties.secretUriWithVersion
+    customDomains: [
+      {
+        name: customDomain
+        bindingType: 'Disabled'
+      }
+    ]
+  }
+  dependsOn: [
+    keyVaultContainerAppAccess
+    postgresDatabase
+    postgresAllowAzureServices
+    postgresExtensions
+    postgresEntraAdministrator
+  ]
+}
+
+module umamiContainerAppDomainBind './umami-container-app.bicep' = if (!empty(customDomain)) {
+  name: 'umami-container-app-${nameSuffix}-domain-bind'
+  params: {
+    containerAppName: containerAppName
+    location: location
+    tags: tags
+    containerAppIdentityId: containerAppIdentity.id
+    managedEnvironmentId: managedEnvironment.id
+    containerImage: containerImage
+    containerCpu: containerCpu
+    containerMemory: containerMemory
+    maxReplicas: maxReplicas
+    databaseUrlSecretUri: databaseUrlSecret.properties.secretUriWithVersion
+    appSecretSecretUri: appSecretSecret.properties.secretUriWithVersion
+    customDomains: [
+      {
+        name: customDomain
+        bindingType: 'SniEnabled'
+        certificateId: customDomainManagedCert.id
+      }
+    ]
+  }
+}
+
+output containerAppName string = empty(customDomain) ? umamiContainerAppNoDomain!.outputs.containerAppName : umamiContainerAppDomainBind!.outputs.containerAppName
+output containerAppUrl string = empty(customDomain) ? umamiContainerAppNoDomain!.outputs.containerAppUrl : umamiContainerAppDomainBind!.outputs.containerAppUrl
+output containerAppFqdn string = empty(customDomain) ? umamiContainerAppNoDomain!.outputs.containerAppFqdn : umamiContainerAppDomainBind!.outputs.containerAppFqdn
 output customDomainVerificationId string = managedEnvironment.properties.customDomainConfiguration.customDomainVerificationId
 output postgresServerName string = postgresServer.name
 output adminGroupDisplayName string = adminGroupDisplayName
