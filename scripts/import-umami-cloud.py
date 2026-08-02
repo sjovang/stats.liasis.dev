@@ -377,7 +377,7 @@ def ensure_azure_postgres_firewall_rule(
                 resource_group,
                 "--server-name",
                 server_name,
-                "--rule-name",
+                "--name",
                 rule_name,
                 "--start-ip-address",
                 client_ip,
