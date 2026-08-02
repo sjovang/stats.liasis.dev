@@ -86,4 +86,5 @@ jobs:
           azd env set UMAMI_APP_SECRET "$DEPLOY_UMAMI_APP_SECRET" --environment "$DEPLOY_ENVIRONMENT"
           azd env set UMAMI_ADMIN_PASSWORD "$DEPLOY_UMAMI_ADMIN_PASSWORD" --environment "$DEPLOY_ENVIRONMENT"
           azd env set AZURE_SUBSCRIPTION_ID "${{ secrets.AZURE_SUBSCRIPTION_ID }}" --environment "$DEPLOY_ENVIRONMENT"
+          azd env set AZURE_TENANT_ID "${{ secrets.AZURE_TENANT_ID }}" --environment "$DEPLOY_ENVIRONMENT"
           azd provision --environment "$DEPLOY_ENVIRONMENT" --no-prompt
