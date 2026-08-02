@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import ipaddress
 import os
 import shutil
 import subprocess
@@ -205,6 +206,39 @@ def parse_args() -> argparse.Namespace:
         default="psql",
         help="psql executable to use for --import-to-db. Defaults to 'psql'.",
     )
+    parser.add_argument(
+        "--azure-postgres-resource-group",
+        default="",
+        help=(
+            "Optional Azure resource group for the PostgreSQL flexible server. "
+            "Required when using --azure-firewall-client-ip."
+        ),
+    )
+    parser.add_argument(
+        "--azure-postgres-server",
+        default="",
+        help=(
+            "Optional Azure PostgreSQL flexible server name. "
+            "Required when using --azure-firewall-client-ip."
+        ),
+    )
+    parser.add_argument(
+        "--azure-firewall-client-ip",
+        default="",
+        help=(
+            "Optional public IPv4 address to allow through the Azure PostgreSQL firewall "
+            "before importing. When set, the script runs "
+            "`az postgres flexible-server firewall-rule create` for that IP."
+        ),
+    )
+    parser.add_argument(
+        "--azure-firewall-rule-name",
+        default="umami-import-client",
+        help=(
+            "Firewall rule name to use with --azure-firewall-client-ip. "
+            "Defaults to 'umami-import-client'."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -214,11 +248,29 @@ def main() -> int:
         website_id = validate_uuid(args.website_id, "--website-id")
         shift_timezone = parse_shift_timezone(args.shift_timezone)
         output_dir = Path(args.output_dir).expanduser().resolve()
+        firewall_client_ip = parse_optional_ipv4(
+            args.azure_firewall_client_ip,
+            "--azure-firewall-client-ip",
+        )
+
+        validate_azure_firewall_args(
+            resource_group=args.azure_postgres_resource_group,
+            server_name=args.azure_postgres_server,
+            client_ip=firewall_client_ip,
+        )
 
         export = load_export(Path(args.input).expanduser().resolve())
         result = transform_export(export, website_id, shift_timezone, output_dir)
         write_output_files(result)
         print_summary(result, shift_timezone)
+
+        if firewall_client_ip is not None:
+            ensure_azure_postgres_firewall_rule(
+                resource_group=args.azure_postgres_resource_group,
+                server_name=args.azure_postgres_server,
+                client_ip=firewall_client_ip,
+                rule_name=args.azure_firewall_rule_name,
+            )
 
         if args.import_to_db:
             database_url = (args.database_url or os.environ.get("DATABASE_URL", "")).strip()
@@ -253,6 +305,93 @@ def parse_shift_timezone(value: str | None) -> ZoneInfo | None:
         return ZoneInfo(value)
     except ZoneInfoNotFoundError as exc:
         raise UserError(f"Unknown timezone: {value}") from exc
+
+
+def parse_optional_ipv4(value: str | None, label: str) -> str | None:
+    normalized = (value or "").strip()
+    if not normalized:
+        return None
+
+    try:
+        parsed = ipaddress.ip_address(normalized)
+    except ValueError as exc:
+        raise UserError(f"{label} must be a valid IP address: {normalized}") from exc
+
+    if parsed.version != 4:
+        raise UserError(f"{label} must be an IPv4 address: {normalized}")
+
+    return str(parsed)
+
+
+def validate_azure_firewall_args(
+    resource_group: str,
+    server_name: str,
+    client_ip: str | None,
+) -> None:
+    if client_ip is None:
+        if resource_group or server_name:
+            raise UserError(
+                "--azure-postgres-resource-group and --azure-postgres-server require "
+                "--azure-firewall-client-ip."
+            )
+        return
+
+    if not resource_group:
+        raise UserError(
+            "--azure-firewall-client-ip requires --azure-postgres-resource-group."
+        )
+
+    if not server_name:
+        raise UserError(
+            "--azure-firewall-client-ip requires --azure-postgres-server."
+        )
+
+
+def ensure_azure_postgres_firewall_rule(
+    resource_group: str,
+    server_name: str,
+    client_ip: str,
+    rule_name: str,
+) -> None:
+    az_path = shutil.which("az")
+    if az_path is None:
+        raise UserError(
+            "Azure CLI not found. Install `az` or omit --azure-firewall-client-ip."
+        )
+
+    print("")
+    print(
+        "Opening Azure PostgreSQL firewall rule "
+        f"{rule_name!r} for {client_ip} on server {server_name}..."
+    )
+
+    try:
+        subprocess.run(
+            [
+                az_path,
+                "postgres",
+                "flexible-server",
+                "firewall-rule",
+                "create",
+                "--resource-group",
+                resource_group,
+                "--name",
+                server_name,
+                "--rule-name",
+                rule_name,
+                "--start-ip-address",
+                client_ip,
+                "--end-ip-address",
+                client_ip,
+                "--output",
+                "none",
+            ],
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise UserError(
+            "Failed to create or update the Azure PostgreSQL firewall rule."
+        ) from exc
 
 
 def load_export(input_path: Path) -> LoadedExport:

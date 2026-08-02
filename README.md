@@ -130,6 +130,9 @@ This repo includes a repository-owned importer for `cloud.umami.is` exports:
 2. `psql` available on your machine
 3. A destination Umami `website_id`
 4. A PostgreSQL connection string for the deployed Umami database
+5. If importing from your laptop to Azure Database for PostgreSQL, either:
+   - allow your public IPv4 address in the PostgreSQL firewall first, or
+   - pass the optional firewall arguments shown below so the script can create the rule for you
 
 To find the destination `website_id` in self-hosted Umami:
 
@@ -145,6 +148,12 @@ For Azure Database for PostgreSQL, the connection string should include `sslmode
 postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require
 ```
 
+If your local machine is not already allowed by the Azure PostgreSQL firewall, you can have the script create that rule before importing. For that, you need:
+
+- the PostgreSQL **resource group**
+- the PostgreSQL **server name**
+- your current **public IPv4 address**
+
 ### Run the importer
 
 Generate the CSV files and import them in one step:
@@ -159,6 +168,25 @@ python3 ./scripts/import-umami-cloud.py \
 ```
 
 If you only want to generate the files first, omit `--import-to-db`.
+
+If you want the script to add your current public IPv4 address to the Azure PostgreSQL firewall before importing, add:
+
+```bash
+python3 ./scripts/import-umami-cloud.py \
+  --input ~/Downloads/<umami-export>.zip \
+  --website-id 00000000-0000-0000-0000-000000000000 \
+  --database-url 'postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require' \
+  --import-to-db \
+  --azure-postgres-resource-group rg-umami-analytics-xxxxxx \
+  --azure-postgres-server psqlfs-umami-analytics-xxxxxx \
+  --azure-firewall-client-ip 203.0.113.10
+```
+
+Optional:
+
+- `--azure-firewall-rule-name` lets you override the default rule name `umami-import-client`
+
+The script does not try to discover your public IP automatically. Pass the IPv4 address you want Azure to allow.
 
 ### How `--shift-timezone` works
 
