@@ -24,6 +24,7 @@ Deploy a self-hosted [Umami Analytics](https://umami.is/) service in Azure with 
 - `scripts/azd-postprovision.sh` - hook that waits for Umami to be healthy and rotates the default admin credentials via the API
 - `scripts/bootstrap-github-identity.sh` - one-time bootstrap for the GitHub Actions managed identity, OIDC trust, and required permissions
 - `scripts/sync-azd-env-to-github-environment.sh` - sync deployment values from a local azd `.env` file into a GitHub environment
+- `scripts/import-umami-cloud.py` - transforms a `cloud.umami.is` export into self-hosted Umami import files and can load them into PostgreSQL with `psql`
 - `AGENTS.md` - AI-agent guidance for this repository
 
 ## Required inputs
@@ -112,6 +113,66 @@ azd env set UMAMI_ADMIN_USERNAME yourname
 azd env set UMAMI_ADMIN_PASSWORD yourpassword
 azd provision --environment dev
 ```
+
+## Importing historical data from Umami Cloud
+
+This repo includes a repository-owned importer for `cloud.umami.is` exports:
+
+- input can be either the original export zip or an extracted export directory
+- `website_event.csv` is used as the source of truth for `website_event` and reconstructed `session` rows
+- `session_data.csv` and `event_data.csv` are imported when they contain rows
+- a timezone correction can be applied for exports affected by the known cloud timestamp offset
+- PostgreSQL import mode uses `psql \copy` with explicit column lists, so it does not depend on physical table column order
+
+### Import prerequisites
+
+1. Python 3.9+
+2. `psql` available on your machine
+3. A destination Umami `website_id`
+4. A PostgreSQL connection string for the deployed Umami database
+
+For Azure Database for PostgreSQL, the connection string should include `sslmode=require`, for example:
+
+```text
+postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require
+```
+
+### Run the importer
+
+Generate the CSV files and import them in one step:
+
+```bash
+python3 ./scripts/import-umami-cloud.py \
+  --input ~/Downloads/<umami-export>.zip \
+  --website-id <self-hosted-website-id> \
+  --output-dir ~/umami-import-output \
+  --database-url 'postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require' \
+  --import-to-db
+```
+
+If you only want to generate the files first, omit `--import-to-db`.
+
+If your export came from an Umami Cloud environment affected by the timestamp shift described in the migration notes, add:
+
+```bash
+--shift-timezone America/New_York
+```
+
+### Generated files
+
+The script writes these files into `--output-dir`:
+
+- `session_import.csv`
+- `website_event_import.csv`
+- `session_data_import.csv`
+- `event_data_import.csv`
+- `event_data_unmatched.csv` only when some `event_data` rows could not be mapped back to a unique website event
+
+### Import behavior and safety notes
+
+- Import mode loads `session`, `website_event`, `session_data`, and `event_data` in dependency order inside a single transaction.
+- The script does **not** delete or overwrite existing data for the target website. Use a fresh website record or take a backup first if you need to rerun an import.
+- Review `event_data_unmatched.csv` before retrying if the script reports unmatched custom-event rows.
 
 ## Deploy with GitHub Actions
 
