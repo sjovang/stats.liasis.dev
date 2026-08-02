@@ -23,6 +23,7 @@ Deploy a self-hosted [Umami Analytics](https://umami.is/) service in Azure with 
 - `scripts/azd-preprovision.sh` - hook that creates or updates the Entra admin group, resolves `adminUsers`, generates secrets, and prepares azd environment values before provisioning
 - `scripts/azd-postprovision.sh` - hook that waits for Umami to be healthy and rotates the default admin credentials via the API
 - `scripts/bootstrap-github-identity.sh` - one-time bootstrap for the GitHub Actions managed identity, OIDC trust, and required permissions
+- `scripts/sync-azd-env-to-github-environment.sh` - sync deployment values from a local azd `.env` file into a GitHub environment
 - `AGENTS.md` - AI-agent guidance for this repository
 
 ## Required inputs
@@ -168,6 +169,24 @@ For automatic deployments from `main`, you can optionally define these repositor
 - `UMAMI_ADMIN_USERS` as a comma-separated list of UPNs
 
 The workflow installs `azd`, signs in to Azure with OIDC, sets `azd` environment values from workflow inputs/variables plus the two GitHub environment secrets above, and then runs `azd provision`.
+
+### Sync local azd values to a GitHub environment
+
+To keep local `azd provision` inputs aligned with GitHub Actions, sync values from `.azure/<source-env>/.env` into a target GitHub environment:
+
+```bash
+./scripts/sync-azd-env-to-github-environment.sh \
+  --source-env prod \
+  --target-environment prod \
+  --repo sjovang/stats.liasis.dev
+```
+
+The script creates the GitHub environment if needed and upserts:
+
+- environment secrets: `UMAMI_POSTGRES_ADMIN_PASSWORD`, `UMAMI_APP_SECRET`, `UMAMI_ADMIN_PASSWORD`
+- environment variables: `AZURE_LOCATION` plus all `UMAMI_*` keys in the source `.env`, except the secret keys above
+
+It only syncs deployment input keys and does not publish runtime outputs such as `resourceGroupName` or `containerAppUrl`.
 
 ### Bootstrap prerequisites
 
