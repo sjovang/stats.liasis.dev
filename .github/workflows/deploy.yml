@@ -1,9 +1,6 @@
 name: Deploy Umami
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       environment:
@@ -32,15 +29,15 @@ permissions:
   id-token: write
 
 concurrency:
-  group: deploy-umami-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
+  group: deploy-umami-${{ inputs.environment }}
   cancel-in-progress: false
 
 env:
   AZURE_CORE_OUTPUT: none
-  DEPLOY_ENVIRONMENT: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
-  DEPLOY_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.name || vars.UMAMI_NAME || 'umami-analytics' }}
-  DEPLOY_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || vars.AZURE_LOCATION || 'swedencentral' }}
-  DEPLOY_ADMIN_USERS: ${{ github.event_name == 'workflow_dispatch' && inputs.admin_users || vars.UMAMI_ADMIN_USERS || '' }}
+  DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+  DEPLOY_NAME: ${{ inputs.name }}
+  DEPLOY_REGION: ${{ inputs.region }}
+  DEPLOY_ADMIN_USERS: ${{ inputs.admin_users }}
   DEPLOY_POSTGRES_ADMIN_PASSWORD: ${{ secrets.UMAMI_POSTGRES_ADMIN_PASSWORD || '' }}
   DEPLOY_UMAMI_APP_SECRET: ${{ secrets.UMAMI_APP_SECRET || '' }}
   DEPLOY_UMAMI_ADMIN_PASSWORD: ${{ secrets.UMAMI_ADMIN_PASSWORD || '' }}
@@ -48,7 +45,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'prod' }}
+    environment: ${{ inputs.environment }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
