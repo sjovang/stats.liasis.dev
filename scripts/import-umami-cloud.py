@@ -194,6 +194,14 @@ def parse_args() -> argparse.Namespace:
         help="Run psql \\copy commands after generating the CSV files.",
     )
     parser.add_argument(
+        "--replace-website-data",
+        action="store_true",
+        help=(
+            "Only valid with --import-to-db. Deletes existing rows for the destination "
+            "website_id before importing regenerated CSVs."
+        ),
+    )
+    parser.add_argument(
         "--database-url",
         default="",
         help=(
@@ -282,7 +290,11 @@ def main() -> int:
                 database_url=database_url,
                 psql_command=args.psql_command,
                 tables=result.tables,
+                website_id=website_id,
+                replace_website_data=args.replace_website_data,
             )
+        elif args.replace_website_data:
+            raise UserError("--replace-website-data requires --import-to-db.")
 
         return 0
     except UserError as exc:
@@ -940,6 +952,8 @@ def import_tables_with_psql(
     database_url: str,
     psql_command: str,
     tables: list[TableOutput],
+    website_id: str,
+    replace_website_data: bool,
 ) -> None:
     psql_path = shutil.which(psql_command)
     if psql_path is None:
@@ -952,6 +966,16 @@ def import_tables_with_psql(
     ]
 
     commands = ["BEGIN;"]
+    if replace_website_data:
+        escaped_website_id = website_id.replace("'", "''")
+        commands.extend(
+            [
+                f"DELETE FROM event_data WHERE website_id = '{escaped_website_id}';",
+                f"DELETE FROM session_data WHERE website_id = '{escaped_website_id}';",
+                f"DELETE FROM website_event WHERE website_id = '{escaped_website_id}';",
+                f"DELETE FROM session WHERE website_id = '{escaped_website_id}';",
+            ]
+        )
     for table in importable_tables:
         if not table.rows:
             continue
@@ -965,6 +989,8 @@ def import_tables_with_psql(
 
     print("")
     print("Running PostgreSQL import with psql...")
+    if replace_website_data:
+        print(f"Replacing existing rows for website_id {website_id} before import...")
     try:
         subprocess.run(
             [psql_path, database_url, "-X", "-v", "ON_ERROR_STOP=1"],

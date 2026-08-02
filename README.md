@@ -169,6 +169,18 @@ python3 ./scripts/import-umami-cloud.py \
 
 If you only want to generate the files first, omit `--import-to-db`.
 
+To rerun an import for the same destination website with corrected settings (for example the wrong `--shift-timezone`), add `--replace-website-data` with `--import-to-db`:
+
+```bash
+python3 ./scripts/import-umami-cloud.py \
+  --input ~/Downloads/<umami-export>.zip \
+  --website-id 00000000-0000-0000-0000-000000000000 \
+  --database-url 'postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require' \
+  --shift-timezone Europe/Oslo \
+  --import-to-db \
+  --replace-website-data
+```
+
 If you want the script to add your current public IPv4 address to the Azure PostgreSQL firewall before importing, add:
 
 ```bash
@@ -234,7 +246,8 @@ The script writes these files into `--output-dir`:
 ### Import behavior and safety notes
 
 - Import mode loads `session`, `website_event`, `session_data`, and `event_data` in dependency order inside a single transaction.
-- The script does **not** delete or overwrite existing data for the target website. Use a fresh website record or take a backup first if you need to rerun an import.
+- By default, the script does **not** delete or overwrite existing data for the target website.
+- Use `--replace-website-data` (together with `--import-to-db`) to delete existing rows for that `website_id` and re-import in one transaction.
 - Review `event_data_unmatched.csv` before retrying if the script reports unmatched custom-event rows.
 
 ## Deploy with GitHub Actions
