@@ -12,7 +12,7 @@ GITHUB_REPOSITORY=""
 declare -A ENV_VALUES=()
 
 readonly SECRET_KEYS=(
-  "POSTGRES_ADMIN_PASSWORD"
+  "UMAMI_POSTGRES_ADMIN_PASSWORD"
   "UMAMI_APP_SECRET"
   "UMAMI_ADMIN_PASSWORD"
 )
@@ -33,7 +33,7 @@ Optional options:
 
 This script reads values from .azure/<source-env>/.env and upserts the
 deployment-consistency keys to a GitHub environment using gh:
-  - Secrets:   POSTGRES_ADMIN_PASSWORD, UMAMI_APP_SECRET, UMAMI_ADMIN_PASSWORD
+  - Secrets:   UMAMI_POSTGRES_ADMIN_PASSWORD, UMAMI_APP_SECRET, UMAMI_ADMIN_PASSWORD
   - Variables: AZURE_LOCATION and all UMAMI_* keys except secret keys
 EOF
 }
@@ -144,9 +144,27 @@ load_env_file() {
   done < "${env_file}"
 }
 
+resolve_secret_value() {
+  local key="$1"
+
+  if [[ "${key}" == "UMAMI_POSTGRES_ADMIN_PASSWORD" ]]; then
+    local explicit_value="${ENV_VALUES[UMAMI_POSTGRES_ADMIN_PASSWORD]:-}"
+    if [[ -n "${explicit_value}" ]]; then
+      printf '%s' "${explicit_value}"
+      return
+    fi
+
+    printf '%s' "${ENV_VALUES[POSTGRES_ADMIN_PASSWORD]:-}"
+    return
+  fi
+
+  printf '%s' "${ENV_VALUES[${key}]:-}"
+}
+
 require_value() {
   local key="$1"
-  local value="${ENV_VALUES[${key}]:-}"
+  local value
+  value="$(resolve_secret_value "${key}")"
 
   if [[ -z "${value}" ]]; then
     echo "Missing required key '${key}' in .azure/${SOURCE_AZD_ENV}/.env." >&2
@@ -171,7 +189,7 @@ upsert_environment_secrets() {
   local value
 
   for key in "${SECRET_KEYS[@]}"; do
-    value="${ENV_VALUES[${key}]:-}"
+    value="$(resolve_secret_value "${key}")"
     if [[ -z "${value}" ]]; then
       continue
     fi
