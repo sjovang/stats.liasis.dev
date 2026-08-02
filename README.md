@@ -24,6 +24,7 @@ Deploy a self-hosted [Umami Analytics](https://umami.is/) service in Azure with 
 - `scripts/azd-postprovision.sh` - hook that waits for Umami to be healthy and rotates the default admin credentials via the API
 - `scripts/bootstrap-github-identity.sh` - one-time bootstrap for the GitHub Actions managed identity, OIDC trust, and required permissions
 - `scripts/sync-azd-env-to-github-environment.sh` - sync deployment values from a local azd `.env` file into a GitHub environment
+- `scripts/import-umami-cloud.py` - transforms a `cloud.umami.is` export into self-hosted Umami import files and can load them into PostgreSQL with `psql`
 - `AGENTS.md` - AI-agent guidance for this repository
 
 ## Required inputs
@@ -112,6 +113,129 @@ azd env set UMAMI_ADMIN_USERNAME yourname
 azd env set UMAMI_ADMIN_PASSWORD yourpassword
 azd provision --environment dev
 ```
+
+## Importing historical data from Umami Cloud
+
+This repo includes a repository-owned importer for `cloud.umami.is` exports:
+
+- input can be either the original export zip or an extracted export directory
+- `website_event.csv` is used as the source of truth for `website_event` and reconstructed `session` rows
+- `session_data.csv` and `event_data.csv` are imported when they contain rows
+- output timestamps can optionally be rewritten into a target IANA timezone
+- PostgreSQL import mode uses `psql \copy` with explicit column lists, so it does not depend on physical table column order
+
+### Import prerequisites
+
+1. Python 3.9+
+2. `psql` available on your machine
+3. A destination Umami `website_id`
+4. A PostgreSQL connection string for the deployed Umami database
+5. If importing from your laptop to Azure Database for PostgreSQL, either:
+   - allow your public IPv4 address in the PostgreSQL firewall first, or
+   - pass the optional firewall arguments shown below so the script can create the rule for you
+
+To find the destination `website_id` in self-hosted Umami:
+
+1. Open the website in Umami.
+2. Open **Settings** or **Edit** for that website.
+3. Copy the **Website ID** value.
+
+If you prefer the API and already have a login session or bearer token, you can also list websites and IDs from `/api/websites`.
+
+For Azure Database for PostgreSQL, the connection string should include `sslmode=require`, for example:
+
+```text
+postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require
+```
+
+If your local machine is not already allowed by the Azure PostgreSQL firewall, you can have the script create that rule before importing. For that, you need:
+
+- the PostgreSQL **resource group**
+- the PostgreSQL **server name**
+- your current **public IPv4 address**
+
+### Run the importer
+
+Generate the CSV files and import them in one step:
+
+```bash
+python3 ./scripts/import-umami-cloud.py \
+  --input ~/Downloads/<umami-export>.zip \
+  --website-id 00000000-0000-0000-0000-000000000000 \
+  --output-dir ~/umami-import-output \
+  --database-url 'postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require' \
+  --import-to-db
+```
+
+If you only want to generate the files first, omit `--import-to-db`.
+
+If you want the script to add your current public IPv4 address to the Azure PostgreSQL firewall before importing, add:
+
+```bash
+python3 ./scripts/import-umami-cloud.py \
+  --input ~/Downloads/<umami-export>.zip \
+  --website-id 00000000-0000-0000-0000-000000000000 \
+  --database-url 'postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/umami?sslmode=require' \
+  --import-to-db \
+  --azure-postgres-resource-group rg-umami-analytics-xxxxxx \
+  --azure-postgres-server psqlfs-umami-analytics-xxxxxx \
+  --azure-firewall-client-ip 203.0.113.10
+```
+
+Optional:
+
+- `--azure-firewall-rule-name` lets you override the default rule name `umami-import-client`
+
+The script does not try to discover your public IP automatically. Pass the IPv4 address you want Azure to allow.
+
+### How `--shift-timezone` works
+
+`cloud.umami.is` exports do not include an explicit timezone name in the CSV data. In practice, many exports can be imported as-is, while some users have seen exports whose timestamps appear offset and need correction.
+
+The importer behaves like this:
+
+- without `--shift-timezone`, it preserves the exported wall-clock time and just normalizes the output format to `YYYY-MM-DD HH:MM:SS`
+- with `--shift-timezone <zone>`, it interprets the export timestamp as UTC and rewrites it into the timezone you provide
+
+Examples:
+
+```bash
+# Keep the export time as-is, only normalize formatting.
+python3 ./scripts/import-umami-cloud.py ...
+
+# Write output in UTC.
+python3 ./scripts/import-umami-cloud.py ... --shift-timezone Etc/UTC
+
+# Write output in Oslo local time (CET/CEST, DST-aware).
+python3 ./scripts/import-umami-cloud.py ... --shift-timezone Europe/Oslo
+
+# Apply the correction reported for some Umami Cloud exports.
+python3 ./scripts/import-umami-cloud.py ... --shift-timezone America/New_York
+```
+
+If your goal is "GMT+2 for Oslo", prefer `Europe/Oslo` over a fixed GMT offset. `Europe/Oslo` follows daylight saving time correctly, so it is UTC+1 in winter and UTC+2 in summer.
+
+If your export came from an Umami Cloud environment affected by the timestamp shift described in the migration notes, use:
+
+```bash
+--shift-timezone America/New_York
+```
+
+### Generated files
+
+The script writes these files into `--output-dir`:
+
+- `session_import.csv`
+- `website_event_import.csv`
+- `session_data_import.csv`
+- `event_data_import.csv`
+- `event_data_unmatched.csv` only when some `event_data` rows could not be mapped back to a unique website event
+
+### Import behavior and safety notes
+
+- Import mode loads `session`, `website_event`, `session_data`, and `event_data` in dependency order inside a single transaction.
+- The script does **not** delete or overwrite existing data for the target website. Use a fresh website record or take a backup first if you need to rerun an import.
+- Review `event_data_unmatched.csv` before retrying if the script reports unmatched custom-event rows.
 
 ## Deploy with GitHub Actions
 
