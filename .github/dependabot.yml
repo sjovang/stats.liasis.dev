@@ -1,0 +1,8 @@
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /.github
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore

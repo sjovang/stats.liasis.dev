@@ -86,4 +86,6 @@ jobs:
           azd env set UMAMI_ADMIN_PASSWORD "$DEPLOY_UMAMI_ADMIN_PASSWORD" --environment "$DEPLOY_ENVIRONMENT"
           azd env set AZURE_SUBSCRIPTION_ID "${{ secrets.AZURE_SUBSCRIPTION_ID }}" --environment "$DEPLOY_ENVIRONMENT"
           azd env set AZURE_TENANT_ID "${{ secrets.AZURE_TENANT_ID }}" --environment "$DEPLOY_ENVIRONMENT"
+          UMAMI_CONTAINER_IMAGE="$(docker compose -f .github/compose.yaml config --images umami)"
+          azd env set UMAMI_CONTAINER_IMAGE "$UMAMI_CONTAINER_IMAGE" --environment "$DEPLOY_ENVIRONMENT"
           azd provision --environment "$DEPLOY_ENVIRONMENT" --no-prompt

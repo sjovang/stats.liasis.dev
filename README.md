@@ -20,6 +20,7 @@ Deploy a self-hosted [Umami Analytics](https://umami.is/) service in Azure with 
 - `modules/umami-platform.bicep` - resource-group resources for Umami
 - `main.bicepparam` - Bicep parameter file that reads all values from azd environment variables
 - `azure.yaml` - azd project configuration, infra path/module wiring, and hook registration
+- `.github/compose.yaml` - Umami image reference used by the GitHub deployment and tracked by Dependabot
 - `scripts/azd-preprovision.sh` - hook that creates or updates the Entra admin group, resolves `adminUsers`, generates secrets, and prepares azd environment values before provisioning
 - `scripts/azd-postprovision.sh` - hook that waits for Umami to be healthy and rotates the default admin credentials via the API
 - `scripts/bootstrap-github-identity.sh` - one-time bootstrap for the GitHub Actions managed identity, OIDC trust, and required permissions
@@ -44,7 +45,7 @@ Set any of these with `azd env set <KEY> <value> --environment <env>` before run
 | `UMAMI_APP_SECRET` | `umamiAppSecret` | No | _(auto-generated)_ | Umami JWT signing secret. Auto-generated on first run. Set explicitly in CI to keep sessions valid across deployments. |
 | `UMAMI_POSTGRES_ADMIN_LOGIN` | `postgresAdminLogin` | No | `umamiadmin` | PostgreSQL admin login name. 1–63 characters. |
 | `UMAMI_POSTGRES_DATABASE_NAME` | `postgresDatabaseName` | No | `umami` | Umami database name. 1–63 characters. |
-| `UMAMI_CONTAINER_IMAGE` | `containerImage` | No | `ghcr.io/umami-software/umami:latest` | Container image reference. |
+| `UMAMI_CONTAINER_IMAGE` | `containerImage` | No | `ghcr.io/umami-software/umami:latest` | Container image reference for local provisioning. GitHub Actions uses its own pinned image. |
 | `UMAMI_CONTAINER_CPU` | `containerCpu` | No | `0.5` | Container Apps CPU allocation. Fractional values are supported (e.g. `0.5`, `1.0`). |
 | `UMAMI_CONTAINER_MEMORY` | `containerMemory` | No | `1Gi` | Container Apps memory allocation (e.g. `1Gi`, `2Gi`). |
 | `UMAMI_MAX_REPLICAS` | `maxReplicas` | No | `3` | Maximum container replicas. Integer between 1 and 10. |
@@ -256,8 +257,7 @@ The repository can also deploy through `.github/workflows/deploy.yml`.
 
 ### Triggers
 
-- **Automatic:** on push to `main`
-- **Manual:** via `workflow_dispatch`
+Run the workflow manually via `workflow_dispatch`.
 
 ### Manual inputs
 
@@ -299,13 +299,17 @@ The workflow needs these repository or environment secrets:
 
 `UMAMI_POSTGRES_ADMIN_PASSWORD`, `UMAMI_APP_SECRET`, and `UMAMI_ADMIN_PASSWORD` should be set as **GitHub environment secrets** for the deployment environment (for example `prod`) so GitHub Actions does not regenerate them on every run.
 
-For automatic deployments from `main`, you can optionally define these repository or environment variables to override defaults without editing the workflow:
+For manual deployments, `UMAMI_CUSTOM_DOMAIN` can be set as a repository or environment variable. The name, region, and admin UPNs come from the workflow inputs.
 
-- `UMAMI_NAME`
-- `AZURE_LOCATION`
-- `UMAMI_ADMIN_USERS` as a comma-separated list of UPNs
+The workflow installs `azd`, signs in to Azure with OIDC, sets `azd` environment values from workflow inputs/variables plus the three deployment secrets above, and then runs `azd provision`.
 
-The workflow installs `azd`, signs in to Azure with OIDC, sets `azd` environment values from workflow inputs/variables plus the two GitHub environment secrets above, and then runs `azd provision`.
+### Upgrading Umami
+
+The GitHub workflow deploys the image pinned in `.github/compose.yaml`, currently `ghcr.io/umami-software/umami:3.5.0`. Dependabot checks weekly for new versions and opens pull requests to update the image. Review and merge the pull request, then run the workflow manually with the existing environment, name, region, and admin UPNs.
+
+PostgreSQL takes automatic daily backups with seven-day retention. Before deploying, verify that a suitable restore point is available and retain the existing deployment secrets, especially `UMAMI_APP_SECRET`. Umami automatically applies database migrations on startup; rolling back the image may also require restoring the database. After deployment, check the version under **Settings → Preferences** in Umami.
+
+Local `azd provision` uses the image configured in the selected azd environment, defaulting to `latest`. Set `UMAMI_CONTAINER_IMAGE` to the same pinned image before provisioning locally to avoid reverting the GitHub deployment's image reference.
 
 ### Sync local azd values to a GitHub environment
 
